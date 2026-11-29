@@ -669,7 +669,7 @@
         { key: 'n', label: 'Título', mobile: 'primary', render: (t) => h('div.cell-main', h('strong', t.numero || t.id), h('small', (db.get('orgs', t.sacadoId) || {}).fantasia || '')) },
         { key: 'v', label: 'Valor', align: 'right', render: (t) => h('span.num', fmt.brl(t.valor)) },
         { key: 'venc', label: 'Vencimento', render: (t) => h('span.nowrap', fmt.date(t.vencimento)) },
-        { key: 'st', label: 'Situação', render: (t) => ui.status('titulo', t.status) },
+        { key: 'st', label: 'Situação', render: (t) => ui.status('titulo', E.statusTitulo(t)) },
         { key: 'op', label: 'Operação', mobile: 'hide', render: (t) => (t.operacaoId ? h('span.mono', t.operacaoId) : h('span.muted', '—')) },
       ], onRowClick: (t) => { if (t.operacaoId) abrirOp360(t.operacaoId); } });
   }
@@ -842,7 +842,7 @@
       ui.pageHeader({ eyebrow: 'Mesa Cedy · financeiro', title: 'Faturamento e premiações', subtitle: 'A TS do financiador e a premiação do originador, apuradas por competência.',
         actions: [ui.btn('Rodar apuração', Object.assign({ variant: 'primary', icon: 'calculator', onclick: () => rodarApuracao(comp) }, permBtn('ops.faturar')))] }),
       ui.card({ title: 'Fechamento mensal', subtitle: 'A apuração é idempotente: meses já apurados não geram duplicatas.' },
-        h('div.stack.tight', h('div.op2-comp', h('span.small.muted', 'Competência'), sel), prev, h('small.muted', `O relógio apura sozinho cada mês que termina (mês sem operação paga gera linha zerada). Relatório no 5º dia útil, contestação em 10 dias, pagamento no dia 20, mínimo de ${fmt.brl(E.par.get('cfg.premiacaoMinima'))}. Aprovação e pagamento são sempre humanos.`))),
+        h('div.stack.tight', h('div.op2-comp', h('span.small.muted', 'Competência'), sel), prev, h('small.muted', `O relógio apura sozinho cada mês que termina (mês sem operação paga gera linha zerada). Relatório no 5º dia útil, contestação em 10 dias, pagamento no dia 20, mínimo de ${E.met.regrasPremiacao().minimoTxt}. Aprovação e pagamento são sempre humanos.`))),
       abas, corpo);
   }
 
@@ -973,8 +973,8 @@
 
   function fatPremios(comp) {
     const prs = db.where('premiacoes', (p) => p.competencia === comp).sort((a, b) => b.total - a.total);
-    const min = E.par.get('cfg.premiacaoMinima');
-    const regras = ui.callout({ tone: 'info', title: 'Regras da premiação', text: `10% de indicação por 24 meses desde a 1ª operação paga e 30% de gestão com cedente ativo (1 operação em 90 dias). Relatório no 5º dia útil, contestação em até 10 dias, mínimo de ${fmt.brl(min)} para pagar, pagamento no dia 20. Originador com cadastro (KYC) não aprovado tem a premiação apurada, mas o pagamento fica retido.` });
+    const rg = E.met.regrasPremiacao();
+    const regras = ui.callout({ tone: 'info', title: 'Regras da premiação', text: `${rg.indicacaoTxt} de indicação por ${rg.janelaTxt} desde a 1ª operação paga e ${rg.gestaoTxt} de gestão com cedente ativo (1 operação em ${rg.inatividadeTxt}). Relatório no 5º dia útil, contestação em até 10 dias, mínimo de ${rg.minimoTxt} para pagar, pagamento no dia 20. Originador com cadastro (KYC) não aprovado tem a premiação apurada, mas o pagamento fica retido.` });
     const topo = [devidasCard(), contestacoesCard()].filter(Boolean);
     if (!prs.length) return h('div.stack', ...topo, regras, ui.empty({ icon: 'award', title: 'Sem premiações nesta competência', text: 'O relógio apura o mês quando ele termina; também dá para rodar a apuração acima.' }));
     const exportar = ui.btn('Exportar CSV', { variant: 'secondary', size: 'sm', icon: 'download', onclick: () => {
@@ -986,8 +986,8 @@
         columns: [
           { key: 'orig', label: 'Originador', mobile: 'primary', render: (p) => h('div.cell-main', h('strong', orgName(p.origId)), h('small', p.cedenteId ? 'indicado: ' + orgName(p.cedenteId) : 'sem operação paga dos indicados')) },
           { key: 'base', label: 'Base de TS', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.baseTS)) },
-          { key: 'ind', label: 'Indicação (10%)', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.indicacao)) },
-          { key: 'ges', label: 'Gestão (30%)', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.gestao)) },
+          { key: 'ind', label: `Indicação (${rg.indicacaoTxt})`, align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.indicacao)) },
+          { key: 'ges', label: `Gestão (${rg.gestaoTxt})`, align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.gestao)) },
           { key: 'tot', label: 'Total', align: 'right', render: (p) => h('strong.num', fmt.brl(p.total)) },
           { key: 'st', label: 'Situação', render: (p) => { const rt = E.premiacaoRetencao(p); return h('div.row.nowrap', ui.status('premio', p.status), rt ? ui.badge('Retida até aprovação do cadastro', 'amber', { title: rt.motivo }) : null); } },
           { key: 'ac', label: '', render: (p) => ui.moreMenu(premioMenu(p), { label: 'Ações da premiação' }) },

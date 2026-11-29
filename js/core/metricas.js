@@ -29,6 +29,21 @@
     return { aceite: hh(c.cutoffAceite), pagamento: hh(c.cutoffPagamento) };
   };
 
+  /** Regras da premiação lidas dos parâmetros (E.par devolve os percentuais já em %, ex.: 10 para 10%). Chamar a cada render, nunca em nível de módulo:
+   *  { indicacaoPct, gestaoPct, janelaMeses, inatividadeDias, minimo, indicacaoTxt: '10%', gestaoTxt: '30%', janelaTxt: '24 meses', inatividadeTxt: '90 dias', minimoTxt: 'R$ 100' (com centavos só se o mínimo não for inteiro) }. */
+  M.regrasPremiacao = function () {
+    const g = (k) => E.par.get('cfg.' + k);
+    const pct = (v) => { const n = Math.round(v * 100) / 100; return fmt.pct(n, Number.isInteger(n) ? 0 : 2); };
+    const indicacaoPct = g('premiacaoIndicacao'); const gestaoPct = g('premiacaoGestao');
+    const janelaMeses = g('premiacaoJanelaMeses'); const inatividadeDias = g('inatividadeDias'); const minimo = g('premiacaoMinima');
+    return {
+      indicacaoPct, gestaoPct, janelaMeses, inatividadeDias, minimo,
+      indicacaoTxt: pct(indicacaoPct), gestaoTxt: pct(gestaoPct),
+      janelaTxt: fmt.plural(janelaMeses, 'mês', 'meses'), inatividadeTxt: fmt.plural(inatividadeDias, 'dia', 'dias'),
+      minimoTxt: fmt.brl(minimo, { round: Number.isInteger(minimo) }),
+    };
+  };
+
   /* ------------------------ título vencido, derivado da data (decisão 14 A) ------------------------ */
   /** Vencido = o dia do vencimento já passou (mesmo critério do sacado e da carteira do financiador). */
   E.tituloVencido = (t, ts) => !!t && !!t.vencimento && t.vencimento < hoje0(ts);

@@ -1,12 +1,15 @@
 /* =========================================================================
    Cedy protótipo 0.1, Originador (Lumen Consultoria, Carlos Bastos).
    Carteira de indicados, convites com first-registration wins, premiação
-   (10% por 24 meses + 30% de gestão) com contestação em 10 dias, e
+   (indicação por janela + gestão, parâmetros em E.met.regrasPremiacao) com contestação em 10 dias, e
    relatórios mensais a partir do 5º dia útil.
    ========================================================================= */
 (function () {
   const C = window.Cedy; const { h, icon, fmt } = C; const ui = C.ui;
   const { db, ledger, notify, session } = C.store; const E = C.engine;
+  /** Regras da premiação lidas dos parâmetros a cada uso (nunca em nível de módulo). */
+  const R = () => E.met.regrasPremiacao();
+  const relHead = () => { const r = R(); return ['Competência', 'Indicado', 'Base TS (R$)', `Indicação ${r.indicacaoTxt} (R$)`, `Gestão ${r.gestaoTxt} (R$)`, 'Total (R$)', 'Subparceiro', 'Split', 'Parte do sub (R$)', 'Líquido Lumen (R$)', 'Status']; };
   const cal = C.cal;
   const ORG = 'o-lumen';
   const isSub = () => { const u = session.user(); return !!(u && u.perfil === 'subparceiro'); };
@@ -176,8 +179,8 @@
               ui.card({ title: 'Funil de indicados', subtitle: 'Do convite à ativação. Clique em uma etapa para filtrar a carteira.', actions: [ui.btn('Ver carteira', { variant: 'ghost', size: 'sm', onclick: () => ctx.go('/originador/indicados') })] },
                 h('div.orig-funnel', fu2.map(([lab, n, tone]) => h('button', { type: 'button', class: 'orig-fstep', onclick: () => ctx.go('/originador/indicados?st=' + encodeURIComponent(lab === 'KYC' ? 'kyc' : lab === 'Inativo' ? 'inativo' : lab === 'Ativo' ? 'ativo' : lab === 'Cadastrado' ? 'cadastrado' : 'convidado')), 'aria-label': `${lab}: ${n}` },
                   h('span.orig-flab', lab), h('span.orig-fbar', { dataset: { tone }, style: { '--w': Math.max(8, Math.round((n / fm2) * 100)) + '%' } }, h('b', String(n))))))),
-              ui.card({ title: 'Premiação por mês', subtitle: 'Indicação (10%) e gestão (30%) sobre a TS apurada, em reais.', actions: [ui.btn('Ver extrato', { variant: 'ghost', size: 'sm', onclick: () => ctx.go('/originador/premiacao') })] },
-                ui.chart.bars({ categories: perComp.map((p) => fmt.month(compOfEnd(p.c))), series: [{ name: 'Indicação 10%', tone: 'blue', data: perComp.map((p) => p.ind) }, { name: 'Gestão 30%', tone: 'teal', data: perComp.map((p) => p.gest) }], stacked: true, format: axisBrl, tipFormat: (v) => fmt.brl(v) })),
+              ui.card({ title: 'Premiação por mês', subtitle: `Indicação (${R().indicacaoTxt}) e gestão (${R().gestaoTxt}) sobre a TS apurada, em reais.`, actions: [ui.btn('Ver extrato', { variant: 'ghost', size: 'sm', onclick: () => ctx.go('/originador/premiacao') })] },
+                ui.chart.bars({ categories: perComp.map((p) => fmt.month(compOfEnd(p.c))), series: [{ name: `Indicação ${R().indicacaoTxt}`, tone: 'blue', data: perComp.map((p) => p.ind) }, { name: `Gestão ${R().gestaoTxt}`, tone: 'teal', data: perComp.map((p) => p.gest) }], stacked: true, format: axisBrl, tipFormat: (v) => fmt.brl(v) })),
             ),
             h('div.stack',
               ui.card({ title: 'Atenção', subtitle: 'Itens que precisam da sua ação.' }, attentionList(ctx, { inatRisco: inat2, semResp: sem2, contest: contest2, pendKyc: pendKyc2, relDate })),
@@ -195,9 +198,9 @@
   function compOfEnd(c) { const [y, m] = c.split('-').map(Number); return cal.spTs(y, m, 15, 12, 0); }
   function attentionList(ctx, { inatRisco, semResp, contest, pendKyc, relDate }) {
     const items = [];
-    inatRisco.forEach((e) => { const d = daysAgo(lastActivity(e)); const left = Math.max(0, 90 - d);
+    inatRisco.forEach((e) => { const d = daysAgo(lastActivity(e)); const left = Math.max(0, R().inatividadeDias - d);
       items.push(h('div.list-item', h('span.tl-dot', { style: 'background:var(--amber-tint);color:var(--amber-ink)' }, icon('timer', 14)),
-        h('div.grow', h('strong', indName(e)), h('div.small.muted', `${d} dias sem atividade. Perde a gestão (30%) em ${left} dias.`)),
+        h('div.grow', h('strong', indName(e)), h('div.small.muted', `${d} dias sem atividade. Perde a gestão (${R().gestaoTxt}) em ${left} dias.`)),
         ui.btn('Reativar', { size: 'sm', onclick: () => sendReminder(e) }))); });
     semResp.forEach((c) => items.push(h('div.list-item', h('span.tl-dot', { style: 'background:var(--blue-tint);color:var(--blue-ink)' }, icon('mail', 14)),
       h('div.grow', h('strong', c.nome), h('div.small.muted', `Convite sem resposta há ${daysAgo(c.enviadoEm)} dias.`)),
@@ -234,11 +237,11 @@
         h('div.list', rows.slice(0, 4).map((r) => h('button', { type: 'button', class: 'list-item clickable', onclick: () => ctx.go('/originador/subparceiros/' + r.s.id) },
           ui.avatar(r.s.nome, { size: 'sm', square: true }),
           h('div.grow', h('strong', r.s.nome), h('div.small.muted', `${r.orgs} ${r.orgs === 1 ? 'indicado' : 'indicados'} · ${fmt.brlCompact(r.v30)} em 30d · parte do sub no mês ${fmt.brl(r.parteMes)}`)),
-          r.pend ? h('span.badge.badge-amber', `${r.pend} repasse${r.pend === 1 ? '' : 's'}`) : r.d !== null && r.d >= 90 ? h('span.badge.badge-red', 'inativo') : r.d !== null && r.d >= 60 ? h('span.badge.badge-amber', `há ${r.d} dias`) : h('span.small.muted', `${r.s.splitPct}%`)))),
+          r.pend ? h('span.badge.badge-amber', `${r.pend} repasse${r.pend === 1 ? '' : 's'}`) : r.d !== null && r.d >= R().inatividadeDias ? h('span.badge.badge-red', 'inativo') : r.d !== null && r.d >= 60 ? h('span.badge.badge-amber', `há ${r.d} dias`) : h('span.small.muted', `${r.s.splitPct}%`)))),
         pendTot.length || quase.length ? h('p.small.muted', [
           pendTot.length ? `${fmt.plural(pendTot.length, 'subparceiro', 'subparceiros')} com repasse devido (a Cedy já pagou)` : null,
           pendTot.length && quase.length ? ' · ' : null,
-          quase.length ? `${quase.map((r) => r.s.nome.split(' ')[0]).join(', ')} perto dos 90 dias de inatividade` : null,
+          quase.length ? `${quase.map((r) => r.s.nome.split(' ')[0]).join(', ')} perto dos ${R().inatividadeTxt} de inatividade` : null,
         ].filter(Boolean).join('')) : h('p.small.muted', 'Rede em dia: sem repasses devidos nem inatividade próxima.'));
     });
   }
@@ -273,7 +276,7 @@
         })) : ui.empty({ icon: 'users', title: 'Sem indicados ainda', text: 'Convide uma empresa para começar.', action: ui.btn('Convidar empresa', { variant: 'primary', size: 'sm', icon: 'user-plus', onclick: () => ctx.go('/originador/convites') }) })),
       pend.length ? ui.callout({ tone: 'warn', title: `${fmt.plural(pend.length, 'Repasse devido', 'Repasses devidos')} (${fmt.brl(C.round2(C.sum(pend, (p) => p.parteSub || 0)))})`, text: 'A Cedy já pagou a premiação destas competências: a Lumen marca cada uma como repassada. Acompanhe em Minha comissão.' }) : (aguard.length || emContest.length) ? ui.callout({ tone: 'info', title: 'Sua comissão ainda não é devida', text: `${aguard.length ? `${fmt.plural(aguard.length, 'competência aguarda', 'competências aguardam')} o pagamento da Cedy (${fmt.brl(C.round2(C.sum(aguard, (p) => p.parteSub || 0)))}). ` : ''}${emContest.length ? `${fmt.plural(emContest.length, 'competência está', 'competências estão')} em contestação (${fmt.brl(C.round2(C.sum(emContest, (p) => p.parteSub || 0)))}), à parte.` : ''}` }) : null,
       ui.card({ title: 'Como é calculada', subtitle: 'Sem letras miúdas.' },
-        h('p.small', `De cada R$ 100 de premiação gerada pelos seus indicados, R$ ${s.splitPct} ficam com você e R$ ${100 - s.splitPct} com a Lumen. O percentual congela na apuração de cada competência: mudanças futuras não retroagem. A Cedy paga só a Lumen no dia 20 (mínimo de R$ 100 no total da Lumen); o repasse a você é responsabilidade da Lumen [INFERÊNCIA].`)));
+        h('p.small', `De cada R$ 100 de premiação gerada pelos seus indicados, R$ ${s.splitPct} ficam com você e R$ ${100 - s.splitPct} com a Lumen. O percentual congela na apuração de cada competência: mudanças futuras não retroagem. A Cedy paga só a Lumen no dia 20 (mínimo de ${R().minimoTxt} no total da Lumen); o repasse a você é responsabilidade da Lumen [INFERÊNCIA].`)));
   }
   /* --------------------------- carteira de indicados ----------------------- */
   const STFILTER = [['todas', 'Todas'], ['convidado', 'Convidados'], ['cadastrado', 'Cadastrados'], ['kyc', 'KYC'], ['ativo', 'Ativos'], ['inativo', 'Inativos'], ['recusado', 'Recusados']];
@@ -319,7 +322,7 @@
           { key: 'prem', label: isSub() ? 'Sua comissão' : 'Sua premiação', align: 'right', sort: (a, b) => (isSub() ? a.comissao - b.comissao : a.prem - b.prem), render: (r) => h('span.num.nowrap', { style: 'font-weight:650' }, fmt.brl(isSub() ? r.comissao : r.prem)) },
           { key: 'atividade', label: 'Última atividade', align: 'right', sort: (a, b) => (a.la || 0) - (b.la || 0), render: (r) => {
             if (!r.la) return h('span.muted', '—');
-            const d = daysAgo(r.la); const inat = d >= 90;
+            const d = daysAgo(r.la); const inat = d >= R().inatividadeDias;
             const txt = d === 0 ? 'hoje' : d === 1 ? 'há 1 dia' : `há ${d} dias`;
             return h('span.nowrap', { class: inat ? 'orig-inat' : d >= 60 ? 'orig-warn' : '' }, inat ? `inativo ${txt}` : txt);
           } },
@@ -344,7 +347,7 @@
     const stages = [['convidado', 'Convidado'], ['cadastrado', 'Cadastrado'], ['kyc', 'KYC'], ['ativo', 'Ativo'], ['inativo', 'Inativo']];
     return h('div.stack', stages.map(([s, lab]) => {
       const rs = list.filter((r) => r.st === s);
-      return ui.card({ title: `${lab} (${rs.length})`, subtitle: s === 'ativo' ? 'Gerando gestão de 30% enquanto houver operação nos últimos 90 dias.' : s === 'inativo' ? 'Sem atividade há 90 dias ou mais. A gestão de 30% para.' : s === 'kyc' ? 'Cadastro em análise pela Mesa Cedy.' : s === 'convidado' ? 'Convite enviado, aguardando cadastro.' : 'Cadastro feito, ainda sem operação.' },
+      return ui.card({ title: `${lab} (${rs.length})`, subtitle: s === 'ativo' ? `Gerando gestão de ${R().gestaoTxt} enquanto houver operação nos últimos ${R().inatividadeTxt}.` : s === 'inativo' ? `Sem atividade há ${R().inatividadeTxt} ou mais. A gestão de ${R().gestaoTxt} para.` : s === 'kyc' ? 'Cadastro em análise pela Mesa Cedy.' : s === 'convidado' ? 'Convite enviado, aguardando cadastro.' : 'Cadastro feito, ainda sem operação.' },
         rs.length ? h('div.list', rs.slice(0, 6).map((r) => h('button', { type: 'button', class: 'list-item clickable', onclick: () => ctx.go('/originador/indicados/' + r.e.key) }, ui.avatar(indName(r.e), { size: 'sm', square: true }), h('div.grow', h('strong', indName(r.e)), h('div.small.muted', r.e.org ? `${fmt.plural(r.nOps, 'operação paga', 'operações pagas')} · ${fmt.brlCompact(r.vol)}` : 'Ainda sem cadastro')), r.e.org ? h('span.small.num', fmt.brl(r.prem)) : null))) : h('p.small.muted', 'Ninguém nesta etapa.'));
     }));
   }
@@ -359,12 +362,12 @@
           { key: 'rep', label: 'Repasse', render: (p) => repasseBadge(p) },
         ] }) : h('p.small.muted', 'Sua comissão aparece aqui a partir da primeira operação paga deste indicado.'));
     }
-    return ui.card({ class: 'orig-flat', title: 'Premiação por mês', subtitle: 'Indicação (10%) e gestão (30%) sobre a base de TS das operações pagas deste indicado. Valores líquidos da Lumen quando há split.' },
+    return ui.card({ class: 'orig-flat', title: 'Premiação por mês', subtitle: `Indicação (${R().indicacaoTxt}) e gestão (${R().gestaoTxt}) sobre a base de TS das operações pagas deste indicado. Valores líquidos da Lumen quando há split.` },
       prem.length ? ui.table({ rows: prem.slice().sort((a, b) => a.competencia < b.competencia ? 1 : -1), rowKey: (p) => p.id, columns: [
         { key: 'competencia', label: 'Competência', mobile: 'primary', render: (p) => h('strong.nowrap', fmt.monthLong(p.competencia)) },
         { key: 'baseTS', label: 'Base TS', align: 'right', mobile: 'hide', render: (p) => h('span.num.nowrap', fmt.brl(p.baseTS)) },
-        { key: 'indicacao', label: '10%', align: 'right', mobile: 'hide', render: (p) => h('span.num.nowrap', fmt.brl(p.indicacao)) },
-        { key: 'gestao', label: '30%', align: 'right', mobile: 'hide', render: (p) => h('span.num.nowrap', fmt.brl(p.gestao)) },
+        { key: 'indicacao', label: R().indicacaoTxt, align: 'right', mobile: 'hide', render: (p) => h('span.num.nowrap', fmt.brl(p.indicacao)) },
+        { key: 'gestao', label: R().gestaoTxt, align: 'right', mobile: 'hide', render: (p) => h('span.num.nowrap', fmt.brl(p.gestao)) },
         { key: 'total', label: 'Total', align: 'right', mobile: 'hide', render: (p) => h('span.num.nowrap', fmt.brl(p.total)) },
         { key: 'sub', label: 'Parte do sub', align: 'right', mobile: 'hide', render: (p) => (p.parteSub ? h('span.num.nowrap', '−' + fmt.brl(p.parteSub)) : h('span.muted', '—')) },
         { key: 'liq', label: 'Líquido', align: 'right', render: (p) => h('strong.num.nowrap', fmt.brl(liquidoOf(p))) },
@@ -434,14 +437,14 @@
         ui.kpi({ label: 'Status', display: ui.status('convite', st), icon: 'flag' }),
         ui.kpi({ label: 'Operações pagas', value: ops.length, icon: 'repeat', hint: fp ? `1ª em ${fmt.date(fp.pagoEm)}` : 'Nenhuma ainda' }),
         ui.kpi({ label: 'Volume total', value: Math.round(vol), fmt: 'brl', icon: 'banknote', hint: `30d: ${fmt.brlCompact(vol30(e.org ? e.org.id : ''))}` }),
-        ui.kpi({ label: isSub() ? 'Sua comissão' : 'Sua premiação', value: Math.round(isSub() ? totComissao : totPrem), fmt: 'brl', icon: 'award', tone: 'amber', hint: jan === null ? 'Janela abre na 1ª operação paga' : `Janela de 24 meses: ${jan} restantes` })),
+        ui.kpi({ label: isSub() ? 'Sua comissão' : 'Sua premiação', value: Math.round(isSub() ? totComissao : totPrem), fmt: 'brl', icon: 'award', tone: 'amber', hint: jan === null ? 'Janela abre na 1ª operação paga' : `Janela de ${R().janelaTxt}: ${jan} restantes` })),
       premMesCard(prem),
       h('div.grid.g-main-side',
         h('div.stack',
           cats.length ? ui.card({ title: 'Volume por mês', subtitle: 'Face das operações pagas, em reais.' }, ui.chart.bars({ categories: cats.map((c) => fmt.month(compOfEnd(c))), series: [{ name: 'Volume', tone: 'blue', data: cats.map((c) => byM[c]) }], format: axisBrl, tipFormat: (v) => fmt.brl(v) })) : null,
-          ui.card({ title: 'Janela de indicação', subtitle: '10% por 24 meses desde a 1ª operação paga.' },
+          ui.card({ title: 'Janela de indicação', subtitle: `${R().indicacaoTxt} por ${R().janelaTxt} desde a 1ª operação paga.` },
             jan === null ? h('p.small.muted', 'A janela abre quando a primeira operação deste indicado for paga.') :
-              h('div.stack.tight', ui.progress(Math.round(((24 - jan) / 24) * 100)), h('p.small.muted', `${jan} de 24 meses restantes. Gestão de 30% enquanto houver operação nos últimos 90 dias.`))),
+              h('div.stack.tight', ui.progress(Math.round(((R().janelaMeses - jan) / R().janelaMeses) * 100)), h('p.small.muted', `${jan} de ${R().janelaTxt} restantes. Gestão de ${R().gestaoTxt} enquanto houver operação nos últimos ${R().inatividadeTxt}.`))),
         ),
         h('div.stack',
           ui.card({ title: 'Marcos', subtitle: 'Do convite à atividade.' }, miles.length ? ui.timeline(miles) : ui.empty({ icon: 'history', title: 'Sem marcos', text: 'Os eventos deste indicado aparecem aqui.' })),
@@ -581,8 +584,8 @@
     const MOTIVOS = [
       { value: 'operacao_ausente', label: 'Operação paga não aparece no relatório' },
       { value: 'base_divergente', label: 'Base de TS divergente' },
-      { value: 'janela', label: 'Janela de 24 meses aplicada errado' },
-      { value: 'gestao', label: 'Gestão de 30% não reconhecida' },
+      { value: 'janela', label: `Janela de ${R().janelaTxt} aplicada errado` },
+      { value: 'gestao', label: `Gestão de ${R().gestaoTxt} não reconhecida` },
       { value: 'outro', label: 'Outro motivo' }];
     const motivoS = ui.select({ value: 'operacao_ausente', aria: 'Motivo da contestação', options: MOTIVOS });
     const motivoF = ui.field({ label: 'Motivo', required: true }, motivoS);
@@ -610,7 +613,7 @@
     const cts = db.where('contestacoes', (c) => c.premiacaoId === p.id); const ct = cts.find((c) => c.status === 'em_analise') || cts[0];
     ui.drawer({ title: `${fmt.monthLong(p.competencia)} · ${ced ? ced.fantasia : 'sem operação paga'}`, subtitle: p.status === 'sem_movimento' ? 'Nenhum indicado teve operação paga nesta competência' : `Base TS ${fmt.brl(p.baseTS)} · ${fmt.plural(p.nOps, 'operação', 'operações')} no relatório · pagamento em ${fmt.date(p.pagamentoEm)}`, icon: 'award', size: 'lg', headerRight: C.comUI.btnConversar({ kind: 'competencia', id: p.id }, { size: 'sm', rotulo: 'Competência ' + fmt.monthLong(p.competencia) }),
       body: h('div.stack',
-        ui.kv([['Indicação (10%)', fmt.brl(p.indicacao)], ['Gestão (30%)', fmt.brl(p.gestao)], ['Total', fmt.brl(p.total)], ['Parte do sub' + (p.subId ? ` (${subNameOf(p.subId)} · ${p.splitPct || 0}%)` : ''), p.parteSub ? '−' + fmt.brl(p.parteSub) : '—'], ['Líquido da Lumen', h('strong', fmt.brl(liquidoOf(p)))], ['Status', ui.status('premio', p.status)], ['Relatório em', fmt.date(p.relatorioEm)], ['Pagamento em', fmt.date(p.pagamentoEm)], ['Contestável até', fmt.date(p.contestavelAte)]]),
+        ui.kv([[`Indicação (${R().indicacaoTxt})`, fmt.brl(p.indicacao)], [`Gestão (${R().gestaoTxt})`, fmt.brl(p.gestao)], ['Total', fmt.brl(p.total)], ['Parte do sub' + (p.subId ? ` (${subNameOf(p.subId)} · ${p.splitPct || 0}%)` : ''), p.parteSub ? '−' + fmt.brl(p.parteSub) : '—'], ['Líquido da Lumen', h('strong', fmt.brl(liquidoOf(p)))], ['Status', ui.status('premio', p.status)], ['Relatório em', fmt.date(p.relatorioEm)], ['Pagamento em', fmt.date(p.pagamentoEm)], ['Contestável até', fmt.date(p.contestavelAte)]]),
         ct && ct.status === 'em_analise' ? ui.callout({ tone: ct.slaAte && now() > ct.slaAte ? 'error' : 'warn', title: ct.slaAte && now() > ct.slaAte ? 'Em contestação, prazo da Mesa vencido' : 'Em contestação', text: `${ct.motivo} (aberta em ${fmt.date(ct.abertaEm)}). O pagamento desta linha está suspenso até a Mesa decidir.${ct.slaAte ? ` A Mesa responde até ${fmt.date(ct.slaAte)}${ct.slaDiasUteis ? ` (${ct.slaDiasUteis} dias úteis)` : ''}${ct.responsavelId ? '; já tem responsável' : '; ainda sem responsável'}.` : ''}` }) : null,
         E.premiacaoRetencao(p) ? ui.callout({ tone: 'warn', icon: 'lock', title: 'Retida até aprovação do cadastro', text: 'A premiação foi apurada normalmente, mas o pagamento fica retido enquanto o cadastro (KYC) da Lumen não for aprovado pela Mesa. Assim que aprovar, o pagamento segue o fluxo normal.' }) : null,
         ops.length > p.nOps && contestWindow(p) ? ui.callout({ tone: 'info', title: 'Há operações pagas fora da base', text: `O relatório considerou ${fmt.plural(p.nOps, 'operação', 'operações')}, mas o indicado tem ${ops.length} pagas na competência. Se faltou alguma, conteste a premiação.` }) : null,
@@ -642,7 +645,7 @@
     estRows.forEach((r) => { r.sub = estSplitOf(r.org, r.indic, r.gest); r.liq = C.round2(r.indic + r.gest - r.sub); });
     const estTot = C.round2(C.sum(estRows, (r) => r.liq));
     return h('div.stack',
-      ui.pageHeader({ eyebrow: 'Originador', title: 'Premiação', subtitle: '10% da TS por 24 meses desde a 1ª operação paga, mais 30% de gestão enquanto o indicado estiver ativo. Valores líquidos da Lumen: total menos a parte dos subparceiros.', actions: [ui.btn('Ver relatórios', { variant: 'secondary', icon: 'file-text', onclick: () => ctx.go('/originador/relatorios') })] }),
+      ui.pageHeader({ eyebrow: 'Originador', title: 'Premiação', subtitle: `${R().indicacaoTxt} da TS por ${R().janelaTxt} desde a 1ª operação paga, mais ${R().gestaoTxt} de gestão enquanto o indicado estiver ativo. Valores líquidos da Lumen: total menos a parte dos subparceiros.`, actions: [ui.btn('Ver relatórios', { variant: 'secondary', icon: 'file-text', onclick: () => ctx.go('/originador/relatorios') })] }),
       retidoKyc > 0 ? ui.callout({ tone: 'warn', icon: 'lock', title: 'Pagamento retido até aprovação do cadastro', text: `${fmt.brl(retidoKyc)} (líquido) estão apurados, mas o pagamento fica retido enquanto o cadastro (KYC) da Lumen não for aprovado pela Mesa. A apuração segue normal; ao aprovar, o pagamento segue o fluxo.`, actions: [ui.btn('Ver cadastro', { size: 'sm', onclick: () => ctx.go('/originador/cadastro') })] }) : null,
       h('div.grid.g4.keep2',
         ui.kpi({ label: 'Total apurado', value: Math.round(tot), fmt: 'brl', icon: 'award', tone: 'amber', hint: 'Bruto, antes do split' }),
@@ -651,14 +654,14 @@
         ui.kpi({ label: 'A receber (líquido)', value: Math.round(receber), fmt: 'brl', icon: 'hand-coins', tone: 'blue', hint: 'Apurada, aprovada ou em contestação' })),
       h('div.grid.g4.keep2',
         ui.kpi({ label: `Pago em ${ty} (líquido)`, value: Math.round(pagoAno), fmt: 'brl', icon: 'circle-check', tone: 'green' }),
-        ui.kpi({ label: 'Retido (mín. R$ 100)', value: Math.round(retido), fmt: 'brl', icon: 'pause', hint: 'Sobre o total da Lumen; acumula para o próximo mês' }),
+        ui.kpi({ label: `Retido (mín. ${R().minimoTxt})`, value: Math.round(retido), fmt: 'brl', icon: 'pause', hint: 'Sobre o total da Lumen; acumula para o próximo mês' }),
         ui.kpi({ label: 'Retida até aprovar o cadastro', value: Math.round(retidoKyc), fmt: 'brl', icon: 'lock', tone: retidoKyc ? 'amber' : 'green', hint: retidoKyc ? 'Pagamento retido (KYC não aprovado)' : 'Nada retido por cadastro' })),
       estRows.length ? ui.card({ class: 'orig-flat', title: `Em apuração · ${fmt.monthLong(comp)}`, subtitle: `Estimativa de ${fmt.brl(estTot)} sobre a TS paga até aqui. Entra no relatório do 5º dia útil do próximo mês.` },
         ui.table({ rows: estRows, rowKey: (r) => r.org.id, columns: [
           { key: 'org', label: 'Indicado', mobile: 'primary', render: (r) => h('strong', r.org.fantasia) },
-          { key: 'base', label: 'Base TS', align: 'right', render: (r) => h('span.num', fmt.brl(r.base)) },
-          { key: 'indic', label: '10%', align: 'right', render: (r) => h('span.num', fmt.brl(r.indic) + (r.dentro24 ? '' : ' (fora da janela)')) },
-          { key: 'gest', label: '30%', align: 'right', render: (r) => h('span.num', fmt.brl(r.gest) + (r.ativo ? '' : ' (inativo)')) },
+          { key: 'base', label: 'Base TS', align: 'right', mobile: 'hide', render: (r) => h('span.num', fmt.brl(r.base)) },
+          { key: 'indic', label: R().indicacaoTxt, align: 'right', mobile: 'hide', render: (r) => h('span.num', fmt.brl(r.indic) + (r.dentro24 ? '' : ' (fora da janela)')) },
+          { key: 'gest', label: R().gestaoTxt, align: 'right', mobile: 'hide', render: (r) => h('span.num', fmt.brl(r.gest) + (r.ativo ? '' : ' (inativo)')) },
           { key: 'sub', label: 'Parte sub (est.)', align: 'right', mobile: 'hide', render: (r) => (r.sub ? h('span.num', '−' + fmt.brl(r.sub)) : h('span.muted', '—')) },
           { key: 'tot', label: 'Líquido (est.)', align: 'right', render: (r) => h('strong.num', fmt.brl(r.liq)) },
         ] })) : null,
@@ -669,25 +672,25 @@
           return ui.table({ rows, rowKey: (p) => p.id, onRowClick: premioDrawer, columns: [
             { key: 'competencia', label: 'Competência', mobile: 'primary', render: (p) => h('div', h('strong.nowrap', fmt.monthLong(p.competencia)), h('div.small.muted', p.cedenteId ? ((db.get('orgs', p.cedenteId) || {}).fantasia || '') : 'sem operação paga dos indicados')) },
             { key: 'baseTS', label: 'Base TS', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.baseTS)) },
-            { key: 'indicacao', label: '10%', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.indicacao)) },
-            { key: 'gestao', label: '30%', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.gestao)) },
+            { key: 'indicacao', label: R().indicacaoTxt, align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.indicacao)) },
+            { key: 'gestao', label: R().gestaoTxt, align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.gestao)) },
             { key: 'total', label: 'Total', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.total)) },
             { key: 'parteSub', label: 'Parte dos subs', align: 'right', mobile: 'hide', render: (p) => (p.parteSub ? h('span.num', '−' + fmt.brl(p.parteSub)) : h('span.muted', '—')) },
             { key: 'liq', label: 'Líquido', align: 'right', render: (p) => h('strong.num', fmt.brl(liquidoOf(p))) },
-            { key: 'status', label: 'Status', render: (p) => { const rt = E.premiacaoRetencao(p); return h('div.row.nowrap', ui.status('premio', p.status), rt ? ui.badge('Retida até aprovação do cadastro', 'amber', { title: rt.motivo }) : null); } },
+            { key: 'status', label: 'Status', render: (p) => { const rt = E.premiacaoRetencao(p); return h('div.row', ui.status('premio', p.status), rt ? ui.badge('Retida até aprovação do cadastro', 'amber', { title: rt.motivo }) : null); } },
             { key: 'pagamentoEm', label: 'Pagamento', align: 'right', mobile: 'hide', render: (p) => h('span.small.num', fmt.date(p.pagamentoEm)) },
             { key: 'acao', label: '', align: 'right', render: (p) => contestWindow(p) ? ui.btn('Contestar', { size: 'sm', icon: 'flag', onclick: (ev) => { ev.stopPropagation(); openContest(p); } }) : h('span.small.muted.nowrap', p.status === 'em_contestacao' ? 'em análise' : ['pago', 'sem_movimento'].includes(p.status) ? '' : 'janela encerrada') },
           ] });
         })),
       h('div.grid.g-2-1',
-        ui.card({ title: 'Regras da premiação', subtitle: 'Relatório no 5º dia útil, contestação em 10 dias, pagamento no dia 20 do mês seguinte e mínimo de R$ 100. Janelas ao vivo da sua carteira.' },
+        ui.card({ title: 'Regras da premiação', subtitle: `Relatório no 5º dia útil, contestação em 10 dias, pagamento no dia 20 do mês seguinte e mínimo de ${R().minimoTxt}. Janelas ao vivo da sua carteira.` },
           ui.live(['operacoes', 'orgs'], () => h('div.list', indicatedOrgs().map((o) => {
             const fp = firstPaidOp(o.id); const lp = lastPaidTs(o.id);
             const jan = janelaMeses({ org: o });
             const gestOk = lp && (now() - lp) < db.cfg().inatividadeDias * DAY;
             return h('div.list-item', ui.avatar(o.fantasia, { size: 'sm', square: true }),
               h('div.grow', h('strong', o.fantasia), h('div.small.muted', fp ? `1ª operação paga em ${fmt.date(fp.pagoEm)}` : 'Sem operação paga ainda')),
-              h('div', { style: 'text-align:right' }, h('div.small', jan === null ? 'janela abre na 1ª operação paga' : `${jan} meses restantes`), h('div.small', { class: gestOk ? 'orig-ok' : 'orig-warn' }, gestOk ? 'gestão de 30% ativa' : 'gestão de 30% pausada')));
+              h('div', { style: 'text-align:right' }, h('div.small', jan === null ? 'janela abre na 1ª operação paga' : `${jan} meses restantes`), h('div.small', { class: gestOk ? 'orig-ok' : 'orig-warn' }, gestOk ? `gestão de ${R().gestaoTxt} ativa` : `gestão de ${R().gestaoTxt} pausada`)));
           })))),
         h('div.stack',
           ui.card({ title: 'Conta de premiação', subtitle: 'Pagamento sempre na conta do mesmo CNPJ.' },
@@ -738,7 +741,7 @@
       ui.card({ title: 'Como é calculada', subtitle: 'Sem letras miúdas.' },
         h('div.stack.tight',
           h('p.small', `De cada R$ 100 de premiação gerada pelos seus indicados, R$ ${s.splitPct} ficam com você. O percentual congela na apuração de cada competência (coluna Split): mudanças futuras nunca retroagem.`),
-          h('p.small', 'A Cedy paga só a Lumen no dia 20 (mínimo de R$ 100 no total da Lumen). O repasse a você é responsabilidade da Lumen [INFERÊNCIA]: cada competência muda para Repassado quando a Lumen confirma. Dúvidas? Fale com seu originador.'),
+          h('p.small', `A Cedy paga só a Lumen no dia 20 (mínimo de ${R().minimoTxt} no total da Lumen). O repasse a você é responsabilidade da Lumen [INFERÊNCIA]: cada competência muda para Repassado quando a Lumen confirma. Dúvidas? Fale com seu originador.`),
           h('div.row', ui.btn('Falar com meu originador', { variant: 'secondary', size: 'sm', icon: 'send', onclick: falarComOriginador })))));
   }
   /* -------------------------------- relatórios ------------------------------- */
@@ -779,13 +782,13 @@
       const n2 = (v) => v.toFixed(2).replace('.', ',');
       return [fmt.monthLong(p.competencia), ced.fantasia || ced.nome || '', n2(p.baseTS), n2(p.indicacao), n2(p.gestao), n2(p.total), p.subId ? subNameOf(p.subId) : 'Direto Lumen', String(p.splitPct || 0) + '%', n2(p.parteSub || 0), n2(liquidoOf(p)), ui.statusLabel('premio', p.status)];
     });
-    const tbl = h('table', { class: 'orig-print-tbl' }, h('thead', h('tr', ['Competência', 'Indicado', 'Base TS (R$)', 'Indicação 10% (R$)', 'Gestão 30% (R$)', 'Total (R$)', 'Subparceiro', 'Split', 'Parte do sub (R$)', 'Líquido Lumen (R$)', 'Status'].map((c) => h('th', c)))),
+    const tbl = h('table', { class: 'orig-print-tbl' }, h('thead', h('tr', relHead().map((c) => h('th', c)))),
       h('tbody', rows.map((r) => h('tr', r.map((c) => h('td', c))))));
     return { rows, tbl };
   }
   function openReport(rep) {
     const { rows, tbl } = reportBody(rep);
-    const head = ['Competência', 'Indicado', 'Base TS (R$)', 'Indicação 10% (R$)', 'Gestão 30% (R$)', 'Total (R$)', 'Subparceiro', 'Split', 'Parte do sub (R$)', 'Líquido Lumen (R$)', 'Status'];
+    const head = relHead();
     const tot = C.round2(C.sum(rep.prem, liquidoOf));
     ui.drawer({ title: `Relatório · ${fmt.monthLong(rep.comp)}`, subtitle: `Disponível desde ${fmt.date(rep.relEm)} · total ${fmt.brl(tot)}`, icon: 'file-text', size: 'lg',
       body: h('div.stack',
@@ -793,8 +796,8 @@
           { key: 'ced', label: 'Indicado', render: (p) => h('strong.nowrap', (db.get('orgs', p.cedenteId) || {}).fantasia || '') },
           { key: 'sub', label: 'Subparceiro', mobile: 'hide', render: (p) => p.subId ? h('span.small', `${subNameOf(p.subId)} · ${p.splitPct || 0}%`) : h('span.muted.small', 'Direto') },
           { key: 'baseTS', label: 'Base TS', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.baseTS)) },
-          { key: 'indicacao', label: '10%', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.indicacao)) },
-          { key: 'gestao', label: '30%', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.gestao)) },
+          { key: 'indicacao', label: R().indicacaoTxt, align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.indicacao)) },
+          { key: 'gestao', label: R().gestaoTxt, align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.gestao)) },
           { key: 'total', label: 'Total', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.total)) },
           { key: 'parteSub', label: 'Parte do sub', align: 'right', mobile: 'hide', render: (p) => (p.parteSub ? h('span.num', '−' + fmt.brl(p.parteSub)) : h('span.muted', '—')) },
           { key: 'liq', label: 'Líquido', align: 'right', render: (p) => h('strong.num', fmt.brl(liquidoOf(p))) },

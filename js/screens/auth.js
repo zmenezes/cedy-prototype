@@ -511,7 +511,7 @@
         ui.kv([['Empresa', cv.nome], ['E-mail', cv.email || '—'], ['Situação do convite', ui.status('convite', cv.status)]]),
         done ? ui.callout({ tone: 'info', title: 'Convite já utilizado', text: 'Esta empresa já concluiu o cadastro.' })
           : ui.btn('Continuar o cadastro como cedente', { variant: 'primary', size: 'lg', block: true, icon: 'arrow-right', onclick: () => { resetW(); W.perfil = 'cedente'; W.convite = cv.id; W.fantasia = cv.nome; W.email = cv.email || ''; C.router.go(`/cadastro?convite=${cv.id}&perfil=cedente`); } }),
-        h('div.auth-links', ui.link('Voltar ao login', '/entrar'), h('span.small.muted', 'Janela de indicação: 24 meses após a 1ª operação.'))));
+        h('div.auth-links', ui.link('Voltar ao login', '/entrar'), h('span.small.muted', `Janela de indicação: ${C.engine.met.regrasPremiacao().janelaTxt} após a 1ª operação.`))));
   }
 
   /* --------------------------------- rotas --------------------------------- */

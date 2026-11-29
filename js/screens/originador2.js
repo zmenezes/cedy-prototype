@@ -110,7 +110,7 @@
     const m = ui.modal({
       title: 'Convidar subparceiro', subtitle: 'Segundo nível: um nível só, sem sub do sub. O convite cria o cadastro como convidado.', icon: 'user-plus', size: 'md',
       body: h('div.stack.tight', h('div.grid.g2', nomeF, tipoR), h('div.grid.g2', docF, emailF), h('div.grid.g2', telF, regF), splitF, contaF, aceiteC,
-        ui.callout({ tone: 'info', title: 'Regras do convite', text: 'Primeiro cadastro vence. A Cedy paga só a Lumen no dia 20 (mínimo R$ 100 no total da Lumen); o repasse ao subparceiro é responsabilidade da Lumen, com demonstrativo nesta tela. [INFERÊNCIA]' })),
+        ui.callout({ tone: 'info', title: 'Regras do convite', text: `Primeiro cadastro vence. A Cedy paga só a Lumen no dia 20 (mínimo ${E.met.regrasPremiacao().minimoTxt} no total da Lumen); o repasse ao subparceiro é responsabilidade da Lumen, com demonstrativo nesta tela. [INFERÊNCIA]` })),
       footer: (api) => [ui.btn('Cancelar', { variant: 'ghost', onclick: () => api.close(false) }),
         ui.btn('Enviar convite', {
           variant: 'primary', icon: 'send', onclick: () => {
@@ -216,8 +216,8 @@
               if (!r.s.ultimaAtividade) return h('span.muted', '—');
               const d = daysAgo(r.s.ultimaAtividade);
               const txt = d === 0 ? 'hoje' : d === 1 ? 'há 1 dia' : 'há ' + d + ' dias';
-              const cls = d >= 90 ? 'orig-inat' : d >= 60 ? 'orig-warn' : '';
-              return h('span.nowrap', { class: cls }, d >= 90 ? 'inativo ' + txt : txt);
+              const cls = d >= E.met.regrasPremiacao().inatividadeDias ? 'orig-inat' : d >= 60 ? 'orig-warn' : '';
+              return h('span.nowrap', { class: cls }, d >= E.met.regrasPremiacao().inatividadeDias ? 'inativo ' + txt : txt);
             },
           },
           {
@@ -269,7 +269,7 @@
       ui.card({ title: 'Regras da rede', subtitle: 'O que vale para todo subparceiro.' }, h('div.list',
         h('div.list-item', h('span.tl-dot', icon('network', 14)), h('div.grow', h('strong', 'Um nível só'), h('div.small.muted', 'Subparceiro não tem subparceiro. O vínculo é direto com a Lumen.'))),
         h('div.list-item', h('span.tl-dot', icon('hash', 14)), h('div.grow', h('strong', 'Split de 10% a 70%'), h('div.small.muted', 'Congelado por competência na apuração. Mudança só vale para as próximas competências.'))),
-        h('div.list-item', h('span.tl-dot', icon('hand-coins', 14)), h('div.grow', h('strong', 'Repasse é da Lumen [INFERÊNCIA]'), h('div.small.muted', 'A Cedy paga só a Lumen no dia 20, mínimo R$ 100 no total. O app gera o demonstrativo e controla o repassado.'))),
+        h('div.list-item', h('span.tl-dot', icon('hand-coins', 14)), h('div.grow', h('strong', 'Repasse é da Lumen [INFERÊNCIA]'), h('div.small.muted', `A Cedy paga só a Lumen no dia 20, mínimo ${E.met.regrasPremiacao().minimoTxt} no total. O app gera o demonstrativo e controla o repassado.`))),
         h('div.list-item', h('span.tl-dot', icon('flag', 14)), h('div.grow', h('strong', 'Primeiro cadastro vence'), h('div.small.muted', 'Indicado já registrado mantém o dono original.'))),
         h('div.list-item', h('span.tl-dot', icon('eye', 14)), h('div.grow', h('strong', 'O que o subparceiro vê'), h('div.small.muted', 'Só os próprios indicados, sem TS, sem financeiro e sem dados de outros subparceiros.'))))));
   }

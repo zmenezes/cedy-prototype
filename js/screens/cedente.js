@@ -302,7 +302,7 @@
         if (atual.status === 'pendencia_documento') {
           const r = E.anexarComprovante(atual.id, { userId: session.get().userId, arquivos: files.map((f) => f.name) });
           if (!r.ok) { ui.toast('Não foi possível anexar', { type: 'error', text: r.erro }); return; }
-          if (!r.liberado) ui.toast('Comprovante anexado', { type: 'success', text: 'Ainda há erros, veja as ocorrências.' });
+          if (!r.liberado) ui.toast('Comprovante anexado, título ainda bloqueado', { type: 'warn', text: (r.erros && r.erros.length ? r.erros.join(' ') : 'Ainda há erros, veja as ocorrências.') + ' O comprovante fica guardado no título.' });
           m.close(true); return;
         }
         const nomes = files.map((f) => f.name.toLowerCase());

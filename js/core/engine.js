@@ -163,6 +163,8 @@
           confianca: avisos ? 0.78 : 0.94, classe: 'R1', status: 'pendente', ts: now(), nivelAgente: ag ? ag.nivel : 'assistido' });
       }
       notify.send({ to: { role: 'ops' }, tipo: 'info', titulo: `Novo lote para validação: ${loteId}`, corpo: `${ced.fantasia || ced.nome}, ${validos.length} título(s), meta até ${fmt.datetime(lote.slaAte)}`, link: '/ops/mesa' });
+      const semComp = !C.seeding && E.chk && E.chk.pendenciaDocumento ? validos.filter((t) => E.chk.pendenciaDocumento(t)) : [];
+      if (semComp.length) notify.send({ to: { orgId: cedenteId }, tipo: 'alerta', titulo: `${fmt.plural(semComp.length, 'título precisa', 'títulos precisam')} de comprovante de entrega (${loteId})`, corpo: `${semComp.slice(0, 3).map((t) => t.numero).join(', ')}${semComp.length > 3 ? ' e outros' : ''}: anexe o comprovante agora, enquanto a Mesa valida. Sem ele, o título vai para pendência de documento depois da aprovação e não pode ser antecipado.`, link: '/cedente/titulos' });
     });
     return { ok: true, loteId, titulos: criados };
   };
@@ -209,12 +211,13 @@
     const flags = E.validarTitulo(Object.assign({}, t, { lastro }), ced);
     const aindaErro = flags.some((f) => f.nivel === 'erro');
     const libera = t.status === 'pendencia_documento' && !aindaErro;
+    const erros = flags.filter((f) => f.nivel === 'erro').map((f) => f.msg);
     db.batch(() => {
-      db.patch('titulos', t.id, { lastro, flags, temErro: aindaErro, status: libera ? 'disponivel' : (t.status === 'pendencia_documento' && aindaErro ? 'recusado' : t.status) });
-      ledger.append({ actor: A.user(userId), acao: 'titulo.comprovante_anexado', entidade: { kind: 'titulo', id: t.id }, resumo: `Comprovante de entrega anexado a ${t.numero}${nomes ? ' (' + nomes + ')' : ''}${libera ? ': título liberado para antecipação' : ''}`, classe: 'R1' });
+      db.patch('titulos', t.id, { lastro, flags, temErro: aindaErro, status: libera ? 'disponivel' : t.status });
+      ledger.append({ actor: A.user(userId), acao: 'titulo.comprovante_anexado', entidade: { kind: 'titulo', id: t.id }, resumo: `Comprovante de entrega anexado a ${t.numero}${nomes ? ' (' + nomes + ')' : ''}${libera ? ': título liberado para antecipação' : aindaErro ? `: segue sem poder antecipar (${erros.join('; ')})` : ''}`, classe: 'R1' });
       if (libera) notify.send({ to: { orgId: t.orgId }, tipo: 'sucesso', titulo: `${t.numero} liberado para antecipar`, corpo: 'Comprovante anexado: o título saiu da pendência de documento.', link: '/cedente/titulos' });
     });
-    return ok({ liberado: libera });
+    return ok({ liberado: libera, erros });
   };
 
   /* --------------------------- política / avaliação --------------------- */
@@ -798,7 +801,7 @@
   }
 
   /** Mesa Conciliadora: aplica o rateio (sugerido ou editado). */
-  E.resolverCaso = function (casoId, alocacoes, { userId, motivo } = {}) {
+  E.resolverCaso = function (casoId, alocacoes, { userId, motivo, ciencia } = {}) {
     const caso = db.get('casosMesa', casoId); if (!caso || caso.status !== 'aberto') return fail('Caso já resolvido');
     const l = db.get('extrato', caso.linhaId);
     const total = r2(C.sum(alocacoes, (a) => a.valor));
@@ -811,7 +814,8 @@
     });
     const sobra = r2(l.valor - total);
     aplicar(l, aloc, A.user(userId), sobra);
-    db.patch('casosMesa', casoId, { status: 'resolvido', resolvidoEm: now(), resolvidoPor: userId, motivo: motivo || null });
+    if (ciencia && sobra > 0.005) ledger.append({ actor: A.user(userId), acao: 'conciliacao.ciencia_sobra', entidade: { kind: 'extrato', id: caso.linhaId }, classe: 'R3', resumo: `Ciência registrada: ${fmt.brl(sobra)} (${fmt.num(l.valor > 0 ? (sobra / l.valor) * 100 : 0, 0)}% do crédito) viram Recurso Livre do cedente e não liquidam operação`, detalhe: { casoId, sobra, limitePct: ciencia.limitePct } });
+    db.patch('casosMesa', casoId, { status: 'resolvido', resolvidoEm: now(), resolvidoPor: userId, motivo: motivo || null, cienciaSobra: ciencia ? { sobra, limitePct: ciencia.limitePct } : null });
     return ok();
   };
 

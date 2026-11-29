@@ -339,7 +339,7 @@
         { key: 'numero', label: C.t('titulo', { cap: true }), mobile: 'primary', render: (t) => h('div.cell-main', h('strong.mono', t.numero), h('small', `${t.tipo} · vence ${fmt.date(t.vencimento)}`)) },
         { key: 'sac', label: 'Sacado', render: sacadoCell },
         { key: 'valor', label: 'Valor', align: 'right', render: (t) => h('span.num', fmt.brl(t.valor)) },
-        { key: 'st', label: 'Situação', render: (t) => ui.status('titulo', t.status) },
+        { key: 'st', label: 'Situação', render: (t) => ui.status('titulo', E.statusTitulo(t)) },
       ] });
   }
 
@@ -352,7 +352,7 @@
         { key: 'flags', label: 'Checagens', mobile: 'hide', render: (t) => h('div.ops-flags', (t.flags || []).map((f) => ui.badge(FLAG_LABEL[f.codigo] || f.codigo, f.nivel === 'erro' ? 'red' : 'amber', { title: f.msg }))) },
         { key: 'dec', label: 'Na aprovação', render: (t) => {
           if (t.status === 'recusado') return ui.badge('Recusado pelas regras', 'red');
-          if (t.status !== 'validando') return ui.status('titulo', t.status);
+          if (t.status !== 'validando') return ui.status('titulo', E.statusTitulo(t));
           let sel = null;
           const selWrap = h('div.ops-excl', { hidden: !excl.has(t.id) });
           const chk = ui.checkbox({ label: 'Incluir', checked: !excl.has(t.id), onChange: (v) => { if (v) excl.delete(t.id); else excl.set(t.id, sel.value); selWrap.hidden = v; drawSum(); } });
@@ -619,7 +619,7 @@
         detalhe, h('div.small.muted', 'Avisa cedente e financiador, agenda os repasses e registra R3 na trilha.')) })
       .then((okc) => {
         if (!okc) return;
-        const r = E.resolverCaso(caso.id, aloc, { userId: meId() });
+        const r = E.resolverCaso(caso.id, aloc, { userId: meId(), ciencia: exigeCiencia ? { limitePct: sobraLimitePct } : null });
         if (!r.ok) { ui.toast('Não foi possível aplicar', { type: 'error', text: r.erro }); return; }
         fechaRateioProps(caso, 'aprovada');
         ui.toast('Rateio aplicado', { type: 'success', text: `${fmt.brl(soma)} conciliados${sobra > 0.5 ? `, ${fmt.brl(sobra)} como Recurso Livre` : ''}.` });

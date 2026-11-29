@@ -20,7 +20,7 @@
   const CHIPS = {
     cedente: ['Quanto vou receber esta semana?', 'O que precisa da minha atenção?', 'Qual a melhor oferta agora?', 'Quanto posso antecipar?', 'Como funciona o corte de aceite?', 'Por que meu lote foi recusado?'],
     financiador: ['Oportunidades que cabem na minha política', 'Minha exposição por sacado', 'O que vence esta semana?', 'Operações vencidas e regresso', 'Quanto vou pagar de TS este mês?', 'Onde estou perdendo lances?'],
-    originador: ['Minha premiação do mês', 'Quais indicados estão inativos?', 'Como funciona a janela de 24 meses?', 'O que mudou hoje?'],
+    originador: ['Minha premiação do mês', 'Quais indicados estão inativos?', 'Como funciona a janela de indicação?', 'O que mudou hoje?'],
     sacado: ['O que pago esta semana?', 'Títulos aguardando minha confirmação', 'Para quem e onde pago?', 'O que mudou hoje?'],
     ops: ['Filas e SLAs', 'Casos críticos', 'Propostas de agentes aguardando', 'Verificar integridade da trilha', 'O que mudou hoje?', 'Que horas são na simulação?'],
     subparceiro: ['Minha comissão do mês', 'Quanto falta o originador me repassar?', 'Quais indicados estão parados?', 'Como funciona o meu split?', 'O que mudou hoje?'],
@@ -331,19 +331,20 @@
       const list = db.where('premiacoes', (p) => p.origId === myId).sort((a, b) => (a.competencia < b.competencia ? 1 : -1));
       const cur = list.find((p) => p.competencia === comp) || list[0];
       if (!cur) return say('Ainda não há premiação apurada para sua carteira.', [{ label: 'Ver premiação', route: '/originador/premiacao' }]);
-      return { nodes: [`Competência ${fmt.monthLong(cur.competencia)}: indicação ${fmt.brl(cur.indicacao)} + gestão ${fmt.brl(cur.gestao)} = ${fmt.brl(cur.total)} (${ui.statusLabel('premio', cur.status)}${cur.pagamentoEm ? ', pagamento em ' + fmt.date(cur.pagamentoEm) : ''}). Mínimo de R$ 100 para pagar; abaixo disso fica retido.`],
+      return { nodes: [`Competência ${fmt.monthLong(cur.competencia)}: indicação ${fmt.brl(cur.indicacao)} + gestão ${fmt.brl(cur.gestao)} = ${fmt.brl(cur.total)} (${ui.statusLabel('premio', cur.status)}${cur.pagamentoEm ? ', pagamento em ' + fmt.date(cur.pagamentoEm) : ''}). Mínimo de ${E.met.regrasPremiacao().minimoTxt} para pagar; abaixo disso fica retido.`],
         acts: [{ label: 'Ver premiação', primary: true, route: '/originador/premiacao' }] };
     }
     if (/inativo|indicado|parado/.test(n)) {
-      const cutoff = C.clock.now() - 90 * 86400000;
-      const semResp = db.where('convites', (c) => c.origId === myId && ['convidado', 'recusado', 'inativo'].includes(c.status) && c.enviadoEm < cutoff);
+      const rg = E.met.regrasPremiacao(); const cutoff = C.clock.now() - rg.inatividadeDias * 86400000; const cutoffConv = C.clock.now() - 90 * 86400000;
+      const semResp = db.where('convites', (c) => c.origId === myId && ['convidado', 'recusado', 'inativo'].includes(c.status) && c.enviadoEm < cutoffConv);
       const ceds = db.where('orgs', (o) => o.indicadoPor === myId && o.status === 'ativo');
       const parados = ceds.filter((o) => !db.where('operacoes', (op) => op.cedenteId === o.id && op.pagoEm && op.pagoEm >= cutoff).length);
-      return { nodes: [`${fmt.plural(parados.length, 'indicado ativo sem operação paga há 90 dias', 'indicados ativos sem operação paga há 90 dias')}${semResp.length ? ` e ${fmt.plural(semResp.length, 'convite sem resposta', 'convites sem resposta')} há 90 dias ou mais` : ''}: ${(parados.slice(0, 4).map((o) => o.fantasia || o.nome).concat(semResp.slice(0, 2).map((c) => c.nome))).join(', ') || '—'}. Perde a gestão (30%) se o indicado ficar 90 dias sem operar.`],
+      return { nodes: [`${fmt.plural(parados.length, `indicado ativo sem operação paga há ${rg.inatividadeTxt}`, `indicados ativos sem operação paga há ${rg.inatividadeTxt}`)}${semResp.length ? ` e ${fmt.plural(semResp.length, 'convite sem resposta', 'convites sem resposta')} há 90 dias ou mais` : ''}: ${(parados.slice(0, 4).map((o) => o.fantasia || o.nome).concat(semResp.slice(0, 2).map((c) => c.nome))).join(', ') || '—'}. Perde a gestão (${rg.gestaoTxt}) se o indicado ficar ${rg.inatividadeTxt} sem operar.`],
         acts: [{ label: 'Ver indicados', primary: true, route: '/originador/indicados' }, { label: 'Ver convites', route: '/originador/convites' }] };
     }
-    if (/janela|24 meses/.test(n)) {
-      return say('A janela é de 24 meses desde a 1ª operação paga de cada indicado: 10% da TS como indicação + 30% como gestão (cedente ativo = 1 operação em 90 dias). Relatório no 5º dia útil, contestação em 10 dias, pagamento dia 20 do mês seguinte, mínimo de R$ 100.', [{ label: 'Ver premiação', route: '/originador/premiacao' }]);
+    if (/janela|\d+ meses/.test(n)) {
+      const rg = E.met.regrasPremiacao();
+      return say(`A janela é de ${rg.janelaTxt} desde a 1ª operação paga de cada indicado: ${rg.indicacaoTxt} da TS como indicação + ${rg.gestaoTxt} como gestão (cedente ativo = 1 operação em ${rg.inatividadeTxt}). Relatório no 5º dia útil, contestação em 10 dias, pagamento dia 20 do mês seguinte, mínimo de ${rg.minimoTxt}.`, [{ label: 'Ver premiação', route: '/originador/premiacao' }]);
     }
     return null;
   }
@@ -384,10 +385,10 @@
         acts: [{ label: 'Ver minha premiação', primary: true, route: '/originador/premiacao' }] };
     }
     if (/parado|inativo|indicado/.test(n)) {
-      const cutoff = C.clock.now() - 90 * 86400000;
+      const rg = E.met.regrasPremiacao(); const cutoff = C.clock.now() - rg.inatividadeDias * 86400000;
       const ceds = db.where('orgs', (o) => o.indicadoPor === ctx.org.id && o.subparceiroId === sid && o.status === 'ativo');
       const parados = ceds.filter((o) => !db.where('operacoes', (op) => op.cedenteId === o.id && op.pagoEm && op.pagoEm >= cutoff).length);
-      return { nodes: [parados.length ? `${fmt.plural(parados.length, 'indicado seu está', 'indicados seus estão')} sem operação paga há 90 dias: ${parados.slice(0, 4).map((o) => o.fantasia || o.nome).join(', ')}. Sem atividade, a gestão deixa de render.` : 'Todos os seus indicados ativos operaram nos últimos 90 dias.'],
+      return { nodes: [parados.length ? `${fmt.plural(parados.length, 'indicado seu está', 'indicados seus estão')} sem operação paga há ${rg.inatividadeTxt}: ${parados.slice(0, 4).map((o) => o.fantasia || o.nome).join(', ')}. Sem atividade, a gestão deixa de render.` : `Todos os seus indicados ativos operaram nos últimos ${rg.inatividadeTxt}.`],
         acts: [{ label: 'Ver meus indicados', primary: true, route: '/originador/indicados' }] };
     }
     return null;
