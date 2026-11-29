@@ -820,17 +820,17 @@
     if (!op || !op.assinaturaLimite) return null;
     return h('div.row', icon('timer', 16), h('span', 'Prazo de assinatura: ', h('strong', fmt.datetime(op.assinaturaLimite))), ui.countdown(op.assinaturaLimite, { prefix: 'faltam', endLabel: 'prazo encerrado', warnMs: 4 * 3600e3 }));
   };
-  /** Encerramento com motivo obrigatório. quem: 'cedente' (só depois do prazo) | 'mesa'. Resolve true se encerrou. */
-  cessaoUI.encerrar = function (opId, { quem } = {}) {
+  /** Encerramento pela Mesa com motivo obrigatório. Resolve true se encerrou. */
+  cessaoUI.encerrar = function (opId) {
     let texto = '';
     const campo = ui.field({ label: 'Motivo do encerramento', required: true, hint: 'Fica na trilha da operação e vai para as duas partes. Mínimo de 10 caracteres.' },
-      ui.input({ type: 'textarea', rows: 3, placeholder: quem === 'mesa' ? 'Ex.: o cedente pediu o cancelamento por escrito.' : 'Ex.: o financiador não assinou no prazo combinado.', onInput: (v) => { texto = v; } }));
+      ui.input({ type: 'textarea', rows: 3, placeholder: 'Ex.: o cedente pediu o cancelamento por escrito.', onInput: (v) => { texto = v; } }));
     const m = ui.modal({ title: `Encerrar ${opId}?`, icon: 'triangle-alert', tone: 'red', size: 'sm',
       body: h('div.stack.tight', h('p', 'Os títulos voltam a ficar disponíveis, o limite do cedente é devolvido e o contrato de cessão é cancelado. Não há cobrança de tarifa.'), campo),
       footer: (api) => [ui.btn('Voltar', { variant: 'ghost', onclick: () => api.close(false) }), ui.btn('Encerrar cessão', { variant: 'danger', icon: 'ban', onclick: () => {
         const r = E.encerrarCessao(opId, { userId: session.get().userId, motivo: texto });
         if (!r.ok) { if (r.codigo === 'MOTIVO') { campo.setError(r.erro); return; } ui.toast('Não foi possível encerrar', { type: 'error', text: r.erro }); return; }
-        if (quem === 'mesa') ui.toast('Cessão encerrada', { type: 'success', text: `${opId}: títulos disponíveis e limite devolvido ao cedente.` }); api.close(true);
+        ui.toast('Cessão encerrada', { type: 'success', text: `${opId}: títulos disponíveis e limite devolvido ao cedente.` }); api.close(true);
       } })] });
     return m.promise.then((v) => !!v);
   };

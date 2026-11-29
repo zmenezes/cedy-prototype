@@ -472,7 +472,7 @@
   };
 
   /* ------------- ciclo de vida da cessão (D15): quem falta assinar, prazo, desistência e encerramento ------------- */
-  /* Reputação (decisão 2): conta a cessão que caiu por falta da empresa (expiração, desistência, encerramento pelo cedente). O encerramento pela Mesa fica só na trilha, porque o motivo pode não ser falha de quem faltou. */
+  /* Reputação: expiração por falta de assinatura e desistência do financiador. Encerramento pela Mesa fica só na trilha. */
   /** Quem ainda não assinou a cessão: 'cedente' | 'financiador' | 'ambos' | 'nenhum'. Fonte única para menu, listas, Início, assistente e stepper. */
   E.faltaAssinar = function (op) {
     if (!op || op.status !== 'cessao') return 'nenhum';
@@ -495,10 +495,9 @@
   E.MOTIVOS_CESSAO = {
     cessao_sem_assinatura: 'Cessão sem as duas assinaturas no prazo',
     cessao_desistencia_financiador: 'Financiador desistiu da cessão',
-    cessao_encerrada_cedente: 'Cedente encerrou a cessão depois do prazo',
     cessao_encerrada_mesa: 'Mesa Cedy encerrou a cessão',
   };
-  const ACAO_CESSAO = { cessao_sem_assinatura: 'operacao.cessao_expirada', cessao_desistencia_financiador: 'operacao.cessao_desistencia', cessao_encerrada_cedente: 'operacao.cessao_encerrada', cessao_encerrada_mesa: 'operacao.cessao_encerrada' };
+  const ACAO_CESSAO = { cessao_sem_assinatura: 'operacao.cessao_expirada', cessao_desistencia_financiador: 'operacao.cessao_desistencia', cessao_encerrada_mesa: 'operacao.cessao_encerrada' };
   const LADO_ROTULO = { cedente: 'o cedente', financiador: 'o financiador', ambos: 'o cedente e o financiador' };
   /** Reputação por organização: contador de cessões que não chegaram às duas assinaturas por falha da empresa (expiração, desistência, encerramento). */
   E.reputacaoCessao = (orgId) => (db.get('orgs', orgId) || {}).reputacaoCessao || { total: 0, porMotivo: {}, ultimas: [] };
@@ -532,9 +531,6 @@
       } else if (codigo === 'cessao_desistencia_financiador') {
         notify.send(Object.assign({ tipo: 'alerta', titulo: `${finNome} desistiu da cessão de ${opId}`, corpo: 'Os títulos voltaram a ficar disponíveis e o limite foi devolvido. Você pode publicar de novo.' }, ced));
         notify.send(Object.assign({ tipo: 'info', titulo: `Desistência registrada em ${opId}`, corpo: 'Sem tarifa. A ocorrência fica na sua reputação na plataforma.' }, fn));
-      } else if (codigo === 'cessao_encerrada_cedente') {
-        notify.send(Object.assign({ tipo: 'info', titulo: `Cessão de ${opId} encerrada`, corpo: `Os títulos voltaram a ficar disponíveis e o limite foi devolvido. Motivo: ${texto}` }, ced));
-        notify.send(Object.assign({ tipo: 'alerta', titulo: `O cedente encerrou a cessão de ${opId}`, corpo: `${faltouTxt}Motivo: ${texto}` }, fn));
       } else {
         notify.send(Object.assign({ tipo: 'alerta', titulo: `A Mesa Cedy encerrou a cessão de ${opId}`, corpo: `Os títulos voltaram a ficar disponíveis e o limite foi devolvido. Motivo: ${texto}` }, ced));
         notify.send(Object.assign({ tipo: 'alerta', titulo: `A Mesa Cedy encerrou a cessão de ${opId}`, corpo: `Motivo: ${texto}` }, fn));
@@ -567,24 +563,19 @@
     if (op.status !== 'cessao') return fail(op.status === 'aguardando_pagamento' ? 'Com as duas assinaturas a cessão está firmada: o pagamento é sua obrigação.' : 'Esta operação não está em fase de assinatura da cessão.', 'ESTADO');
     if (!E.par.get('cessao.desistenciaPermitida', { op })) return fail('A desistência da cessão não está habilitada para este programa.', 'DESISTENCIA_BLOQUEADA');
     if (op.assinaturaLimite && now() > op.assinaturaLimite) return fail('O prazo de assinatura terminou: a cessão expira sozinha.', 'PRAZO');
-    if (E.faltaAssinar(op) === 'cedente') return fail('Você já assinou a cessão: depois de assinar, só a expiração, o cedente (depois do prazo) ou a Mesa encerram.', 'JA_ASSINOU');
+    if (E.faltaAssinar(op) === 'cedente') return fail('Você já assinou a cessão: depois de assinar, só a expiração ou a Mesa encerram.', 'JA_ASSINOU');
     liberarCessao(opId, { status: 'cancelada', codigo: 'cessao_desistencia_financiador', motivo: null, actor: A.user(userId), classe: 'R3' });
     return ok();
   };
-  /** Encerra a cessão que não chegou às duas assinaturas. Cedente: só depois do prazo. Mesa (permissão ops.cessao): a qualquer momento. Motivo obrigatório; nunca depois das duas assinaturas. */
+  /** Só a Mesa (permissão ops.cessao) encerra antes das duas assinaturas, com motivo obrigatório. O prazo expira automaticamente. */
   E.encerrarCessao = function (opId, { userId, motivo } = {}) {
     const op = db.get('operacoes', opId); if (!op) return fail('Operação não encontrada');
     const u = db.get('users', userId); if (!u) return fail('Usuário não encontrado.', 'SEM_PERMISSAO');
     if (op.status === 'aguardando_pagamento') return fail('Com as duas assinaturas a cessão está firmada: o pagamento é obrigação do financiador e não se encerra por aqui.', 'ASSINADA');
     if (op.status !== 'cessao') return fail('Esta operação não está em fase de assinatura da cessão.', 'ESTADO');
     const texto = String(motivo || '').trim();
-    let codigo;
-    if (ehUsuarioDe(u, op.cedenteId)) {
-      if (u.perfil === 'leitor') return fail('O perfil leitor só consulta: peça a um administrador ou operador da empresa.', 'LEITOR');
-      if (!(op.assinaturaLimite && now() > op.assinaturaLimite)) return fail(`O cedente só encerra a cessão depois do prazo de assinatura${op.assinaturaLimite ? ` (até ${fmt.datetime(op.assinaturaLimite)})` : ''}.`, 'PRAZO');
-      codigo = 'cessao_encerrada_cedente';
-    } else if (podeEncerrarComoMesa(u)) codigo = 'cessao_encerrada_mesa';
-    else return fail(u.orgId === op.financiadorId ? 'O financiador não encerra a cessão: use "Desistir" antes do prazo.' : 'Seu papel não encerra cessões. Peça ao líder da Mesa ou ao Superadmin.', 'SEM_PERMISSAO');
+    if (!podeEncerrarComoMesa(u)) return fail('Só a Mesa autorizada encerra cessões. Sem as duas assinaturas no prazo, a cessão expira automaticamente.', 'SEM_PERMISSAO');
+    const codigo = 'cessao_encerrada_mesa';
     if (texto.length < 10) return fail('Informe o motivo do encerramento (mínimo de 10 caracteres): ele fica na trilha.', 'MOTIVO');
     liberarCessao(opId, { status: 'cancelada', codigo, motivo: texto, actor: A.user(userId), classe: 'R3' });
     return ok();

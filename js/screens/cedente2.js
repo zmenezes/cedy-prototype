@@ -290,7 +290,6 @@
       const falta = E.faltaAssinar(o);
       const signed = falta === 'financiador' || falta === 'nenhum';
       const finSigned = falta === 'cedente' || falta === 'nenhum';
-      const depoisDoPrazo = !!o.assinaturaLimite && now() > o.assinaturaLimite;
       const fim = o.assinaturaLimite ? fmt.datetime(o.assinaturaLimite) : null;
       const prev = E.pagamentoPrevisto(o);
       return h('div.stack',
@@ -301,8 +300,7 @@
                 ui.btn('Ver contrato', { variant: 'ghost', onclick: () => F.verContrato(ct) })))
             : h('div.stack.tight', ui.callout({ tone: finSigned ? 'success' : 'info', title: finSigned ? 'Assinada pelas duas partes' : `Você assinou, falta ${finName(o.financiadorId)}`, text: finSigned ? 'O pagamento entra na conta de liquidação até o limite.' : `Avisamos o financiador. O prazo de pagamento só começa depois da assinatura dele${fim ? `. Sem ela até ${fim}, a cessão expira: os títulos e o limite voltam para você` : ''}.` }),
               h('div.row', ui.btn('Ver contrato', { variant: 'secondary', onclick: () => F.verContrato(ct) }))),
-            !finSigned || !signed ? h('div.row.between', h('div.small.muted', depoisDoPrazo ? 'O prazo de assinatura terminou. Você pode encerrar a operação agora.' : `Você só pode encerrar a operação depois do prazo${fim ? ' (' + fim + ')' : ''}; até lá ela expira sozinha se faltar assinatura.`),
-              ui.btn('Encerrar operação', Object.assign({ variant: 'danger', icon: 'ban', onclick: () => C.cessaoUI.encerrar(o.id, { quem: 'cedente' }) }, !can('operar') ? noPerm('operar') : !depoisDoPrazo ? { disabled: true, title: 'Disponível só depois do prazo de assinatura' } : {}))) : null)),
+            !finSigned || !signed ? h('div.small.muted', `Sem as duas assinaturas${fim ? ' até ' + fim : ' no prazo'}, a cessão expira automaticamente, sem tarifa. Os títulos e o limite voltam para você.`) : null)),
         ui.card({ title: 'O que acontece agora' }, h('div.stack.tight',
           h('div.small', '1. As duas partes assinam a cessão com ICP-Brasil, em qualquer ordem' + (fim ? `, até ${fim}.` : '.')),
           h('div.small', `2. Quando a última assinatura chegar, o financiador paga ${fmt.brl(o.liquido)} direto na sua conta de liquidação em até ${prev.mesmoDia ? 'o mesmo dia' : 'o próximo dia útil'} (se a última assinatura fosse agora, até ${fmt.datetime(prev.limite)}).`),
@@ -631,7 +629,7 @@
       { key: 'share', label: 'Concentração', sort: true, render: (s) => h('span.num', fmt.pct(s.share * 100, 1)) },
       { key: 'exp', label: 'Exposição', align: 'right', sort: true, render: (s) => h('span.num', fmt.brl(s.exp)) },
       { key: 'rt', label: 'Rating', mobile: 'hide', render: (s) => F.ratingBadge(s.sac, { perfil: 'cedente' }) },
-      { key: 'pm', label: 'Pontualidade', align: 'right', mobile: 'hide', render: (s) => { const d = s.sac.pagamentoMedioDias || 0; return h('span.nowrap', d > 0 ? `${d} d de atraso` : d < 0 ? `${-d} d adiantado` : 'no vencimento'); } },
+      { key: 'pm', label: 'Pontualidade', align: 'right', mobile: 'hide', render: (s) => h('span', E.met.pontualidadeSacado(s.sac.id).texto) },
       { key: 'at', label: 'Atrasos', align: 'right', mobile: 'hide', render: (s) => s.atrasos ? h('strong.tone-red', s.atrasos) : '0' },
       { key: 'st', label: 'Situação', render: (s) => ui.status('org', s.sac.status || 'ativo') },
     ], rows: stats, rowKey: (s) => s.sacadoId, onRowClick: (s) => drawerSacado(s),

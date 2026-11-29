@@ -198,6 +198,36 @@
     });
   };
 
+  /* ------------------------ pontualidade do sacado (decisão 15 A) ------------------------ */
+  const pagoEmTit = (t) => (t.status === 'liquidado' ? t.liquidadoEm : t.status === 'pago_direto' ? t.pagoDiretoEm : null);
+  /** Títulos ainda a pagar que podem estar vencidos: os demais status (validando, recusado, recomprado, pagos) ficam de fora. */
+  const ABERTO_PONTUAL = ['disponivel', 'pendencia_documento', 'cedido', 'vencido'];
+  /**
+   * Pontualidade calculada dos títulos do sacado: fonte única do selo "Bom pagador" (Sacado, Fornecedores) e do fator de pontualidade do rating Cedy.
+   * Só lê. `media` = desvio médio, em dias, entre o vencimento e o pagamento dos títulos pagos (liquidado e pago_direto); positivo é atraso, negativo
+   * é adiantamento; null quando não há título pago (sem histórico). Os atrasos em aberto ficam à parte, fora da média: `vencidos` lista os títulos
+   * a pagar com o vencimento passado (status vencido ou data vencida; título contestado pelo sacado não entra, como na visão do sacado), com os dias
+   * de atraso até `ts` (padrão: agora), e `graves` os que passam de `maxDias`. `bom` = média dentro de `maxDesvio` e nenhum vencido grave.
+   * Limites de E.par (sacado.bomPagadorDiasAtrasoMax e sacado.bomPagadorDesvioMedioMax). `texto` é o rótulo de exibição da média ('Sem histórico de pagamentos', 'X d de atraso', 'X d adiantado' ou 'No vencimento').
+   * Retorno: { nPagos, media, texto, vencidos, graves, maxDias, maxDesvio, desvioOk, bom }.
+   */
+  M.pontualidadeSacado = function (sacadoId, ts) {
+    const ref = ts === undefined || ts === null ? now() : ts;
+    const titulos = db.where('titulos', (t) => t.sacadoId === sacadoId);
+    const pagos = titulos.filter((t) => pagoEmTit(t));
+    const media = pagos.length ? C.sum(pagos, (t) => cal.daysBetween(t.vencimento, pagoEmTit(t))) / pagos.length : null;
+    const par = { sacadoId };
+    const maxDias = E.par.get('sacado.bomPagadorDiasAtrasoMax', par), maxDesvio = E.par.get('sacado.bomPagadorDesvioMedioMax', par);
+    const aceite = (t) => (t.lastro && t.lastro.aceiteSacado) || 'silencioso';
+    const vencidos = titulos
+      .filter((t) => ABERTO_PONTUAL.includes(t.status) && aceite(t) !== 'contestado' && (t.status === 'vencido' || E.tituloVencido(t, ref)))
+      .map((t) => ({ t, dias: cal.daysBetween(t.vencimento, ref) }));
+    const graves = vencidos.filter((x) => x.dias > maxDias);
+    const desvioOk = media !== null && media <= maxDesvio;
+    const texto = media === null ? 'Sem histórico de pagamentos' : media > 0 ? `${fmt.num(media, 1)} d de atraso` : media < 0 ? `${fmt.num(-media, 1)} d adiantado` : 'No vencimento';
+    return { nPagos: pagos.length, media, texto, vencidos, graves, maxDias, maxDesvio, desvioOk, bom: desvioOk && !graves.length };
+  };
+
   /* ------------------------ Mesa Conciliadora x operação (FI-11) ------------------------ */
   /** Casos abertos da Mesa Conciliadora que dizem respeito a esta operação (por alocação sugerida, candidato de empate ou chave do documento). */
   M.casosAbertosDaOperacao = function (op) {

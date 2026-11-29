@@ -101,7 +101,7 @@
     const vencidos = emAtraso(ts);
     const emAberto = ts.filter((t) => !['pago'].includes(sacStatus(t)));
     const hoje0 = cal.startOfDay(now());
-    const a7 = emAberto.filter((t) => t.vencimento >= hoje0 && t.vencimento < hoje0 + 8 * DAY); // hoje + 7 dias, inclusive o sétimo dia
+    const a7 = emAberto.filter((t) => t.vencimento >= hoje0 && t.vencimento < hoje0 + E.met.JANELA_DIAS * DAY);
     const comp = (() => { const s = cal.sp(now()); return s.y + '-' + String(s.m).padStart(2, '0'); })();
     const pagoMes = ts.filter((t) => ['liquidado', 'pago_direto'].includes(t.status) && (t.liquidadoEm || t.pagoDiretoEm) && compOfTs(t.liquidadoEm || t.pagoDiretoEm) === comp);
     // contas a pagar por semana (próximas 8)
@@ -118,7 +118,7 @@
     const dias = Object.keys(grupos).sort().slice(0, 5);
     return h('div.stack',
       h('div.grid.g4.keep2',
-        ui.kpi({ label: 'A pagar nos próximos 7 dias', value: Math.round(C.sum(a7, (t) => t.valor)), fmt: 'brl', icon: 'calendar-days', tone: a7.length ? 'amber' : null, hint: fmt.plural(a7.length, 'título', 'títulos'), onclick: () => ctx.go('/sacado/titulos') }),
+        ui.kpi({ label: 'A pagar nos próximos 7 dias', value: Math.round(C.sum(a7, (t) => t.valor)), fmt: 'brl', icon: 'calendar-days', tone: a7.length ? 'amber' : null, hint: `${fmt.plural(a7.length, 'título', 'títulos')} · de ${fmt.dateShort(hoje0)} a ${fmt.dateShort(hoje0 + (E.met.JANELA_DIAS - 1) * DAY)}`, onclick: () => ctx.go('/sacado/titulos') }),
         ui.kpi({ label: 'Aguardando sua confirmação', value: pend.length, icon: 'circle-question-mark', tone: pend.length ? 'blue' : null, hint: pend.length ? 'Programa Confia' : 'nada pendente', onclick: () => ctx.go('/sacado/titulos?st=a_confirmar') }),
         ui.kpi({ label: 'Em atraso', value: Math.round(C.sum(vencidos, (t) => t.valor)), fmt: 'brl', icon: 'triangle-alert', tone: vencidos.length ? 'red' : null, hint: fmt.plural(vencidos.length, 'título', 'títulos'), onclick: () => ctx.go('/sacado/titulos?st=vencido') }),
         ui.kpi({ label: 'Pago neste mês', value: Math.round(C.sum(pagoMes, (t) => t.valor)), fmt: 'brl', icon: 'circle-check', tone: 'green', hint: fmt.plural(pagoMes.length, 'título liquidado', 'títulos liquidados') })),
@@ -336,22 +336,8 @@
   }
 
   /* ------------------------------ fornecedores ----------------------------- */
-  /**
-   * Pontualidade calculada dos títulos (decisão 15 A): desvio médio entre o vencimento e o pagamento dos títulos já pagos, e nenhum título
-   * vencido em aberto há mais de N dias. Os dois limites vêm de E.par (plataforma). Não usa o campo estático `pagamentoMedioDias` do cadastro.
-   */
-  function pontualidade(org) {
-    const ts = myTitulos(org.id);
-    const pagoEm = (t) => (t.status === 'liquidado' ? t.liquidadoEm : t.status === 'pago_direto' ? t.pagoDiretoEm : null);
-    const pagos = ts.filter((t) => pagoEm(t));
-    const media = pagos.length ? C.sum(pagos, (t) => cal.daysBetween(t.vencimento, pagoEm(t))) / pagos.length : null;
-    const ctx = { sacadoId: org.id };
-    const maxDias = E.par.get('sacado.bomPagadorDiasAtrasoMax', ctx), maxDesvio = E.par.get('sacado.bomPagadorDesvioMedioMax', ctx);
-    const vencidos = emAtraso(ts).map((t) => ({ t, dias: cal.daysBetween(t.vencimento, now()) }));
-    const graves = vencidos.filter((x) => x.dias > maxDias);
-    const desvioOk = media !== null && media <= maxDesvio;
-    return { nPagos: pagos.length, media, maxDias, maxDesvio, vencidos, graves, desvioOk, bom: desvioOk && !graves.length };
-  }
+  /** Mesma base de pontualidade do rating Cedy: pagos e atrasos em aberto separados. */
+  const pontualidade = (org) => E.met.pontualidadeSacado(org.id);
   function rFornecedores(ctx) {
     return ui.live(['titulos', 'operacoes', 'orgs', 'clock'], () => fornecedoresBody(ctx));
   }

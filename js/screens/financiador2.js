@@ -326,7 +326,7 @@
     tit.forEach((t) => { const e = perSac.get(t.sacadoId) || { valor: 0, n: 0, maxAtraso: 0 }; e.valor += t.valor; e.n++; e.maxAtraso = Math.max(e.maxAtraso, Math.max(0, C.cal.daysBetween(t.vencimento, C.clock.now()))); perSac.set(t.sacadoId, e); });
     const histRow = [...perSac.entries()].map(([id, e]) => {
       const s = db.get('orgs', id) || {};
-      return h('div.list-item', F.orgCell(s, { size: 'sm' }), h('div.grow', h('strong', fmt.brl(e.valor)), h('div.small.muted', `${e.n} título(s) em aberto · maior atraso ${e.maxAtraso} dias · média histórica ${s.pagamentoMedioDias >= 0 ? '+' + s.pagamentoMedioDias + 'd' : s.pagamentoMedioDias + 'd'}`)), s.id ? F.ratingBadge(s, { perfil: 'financiador', finId: me() }) : null);
+      return h('div.list-item', F.orgCell(s, { size: 'sm' }), h('div.grow', h('strong', fmt.brl(e.valor)), h('div.small.muted', `${e.n} título(s) em aberto · maior atraso ${e.maxAtraso} dias · pagamentos na Cedy: ${E.met.pontualidadeSacado(id).texto}`)), s.id ? F.ratingBadge(s, { perfil: 'financiador', finId: me() }) : null);
     });
     let acao = null;
     if (!op.regresso) acao = ui.callout({ tone: 'warn', title: 'Operação sem regresso', text: 'Você assumiu integralmente o risco do sacado nesta operação: não há recompra a acionar. A cobrança segue com a Mesa e o time de cobrança.' });

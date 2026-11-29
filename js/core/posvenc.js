@@ -237,7 +237,7 @@
       const ag = db.get('agentes', 'ag-cobranca'); const s = db.get('orgs', c.sacadoId) || {}; const dias = PV.diasAtraso(op, prev);
       const p = db.put('propostas', { id: C.uid('pp'), agenteId: 'ag-cobranca', tipo: 'regua', entidade: { kind: 'org', id: c.sacadoId },
         resumo: `${PV.rotuloAcaoCurto(m.acao)} a ${s.fantasia || s.nome || 'sacado'}: ${op.id} vencida há ${dias} dia(s) (${fdia(m.dia)})`,
-        evidencias: [`Vencimento em ${fmt.date(PV.vencimento(op))}`, `Saldo em aberto ${brl(E.saldoAberto(op))}`, `Marco ${fdia(m.dia)} da régua, com responsável Mesa`, `Sacado com ${notaSacado(s.id)} e pagamento médio de ${s.pagamentoMedioDias != null ? s.pagamentoMedioDias : '—'} dias`],
+        evidencias: [`Vencimento em ${fmt.date(PV.vencimento(op))}`, `Saldo em aberto ${brl(E.saldoAberto(op))}`, `Marco ${fdia(m.dia)} da régua, com responsável Mesa`, `Sacado com ${notaSacado(s.id)} · pagamentos na Cedy: ${E.met.pontualidadeSacado(s.id, prev).texto}`],
         confianca: 0.9, classe: 'R1', status: 'pendente', ts: prev, nivelAgente: ag ? ag.nivel : 'autonomo', cobrancaId: c.id, opId: op.id });
       db.patch('cobrancas', c.id, { status: 'aguarda_mesa', propostaId: p.id });
     } else executar(c, A.agente('ag-cobranca'), prev);

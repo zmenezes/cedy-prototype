@@ -633,7 +633,7 @@
       return h('div.stack',
         kpis(ui.kpi({ label: 'Títulos em aberto', display: fmt.brl(ab, { round: true }), icon: 'receipt-text', tone: 'amber' }),
           ui.kpi({ label: 'Rating (informativo)', display: E.rating.notaPara(o.id, { perfil: 'ops' }).nota || '—', icon: 'star', tone: 'teal', hint: 'Cedy · ' + (E.rating.notaPara(o.id, { perfil: 'ops' }).expirada ? 'expirada' : 'vigente'), onclick: () => C.chk.ratingDrawer(o, { perfil: 'ops' }) }),
-          ui.kpi({ label: 'Pagamento médio', display: fmt.plural(o.pagamentoMedioDias || 0, 'dia', 'dias'), icon: 'clock', tone: 'blue' }),
+          ui.kpi({ label: 'Pontualidade dos pagos', display: E.met.pontualidadeSacado(o.id).texto, icon: 'clock', tone: 'blue', hint: 'Histórico na Cedy, não inclui títulos ainda em aberto' }),
           ui.kpi({ label: 'Restrição', display: o.restricao ? 'Sim' : 'Não', icon: 'ban', tone: o.restricao ? 'red' : 'green' })),
         o.restricao ? ui.callout({ tone: 'error', title: 'Sacado com restrição', text: o.restricao + '. Os títulos deste sacado são recusados na validação.' }) : null,
         ui.card({ title: 'Cadastro' }, ui.kv([['Razão social', o.nome], ['CNPJ', fmt.cnpj(o.cnpj)], ['Setor', o.setor || '—'], ['Porte', o.porteSacado || '—']], { cols: 2 })));
@@ -1385,7 +1385,7 @@
   /** Reputação da empresa nas cessões: contador por motivo e últimas ocorrências (ficha da empresa). */
   function repCard(o) {
     const r = E.reputacaoCessao(o.id);
-    return ui.card({ title: 'Reputação nas cessões', subtitle: 'Cessões que caíram por falta desta empresa (assinatura fora do prazo, desistência, encerramento pelo cedente)' },
+    return ui.card({ title: 'Reputação nas cessões', subtitle: 'Cessões que caíram por falta desta empresa (assinatura fora do prazo ou desistência)' },
       r.total ? h('div.stack.tight',
         ui.kv([['Ocorrências', String(r.total)]].concat(Object.entries(r.porMotivo).map(([k, v]) => [E.MOTIVOS_CESSAO[k] || k, String(v)])), { cols: 2 }),
         h('div.list', r.ultimas.slice(0, 5).map((u) => h('div.list-item', ui.link(u.opId, '/ops/empresas/' + u.opId), h('span.grow.small.muted', E.MOTIVOS_CESSAO[u.codigo] || u.codigo), h('span.small.muted.nowrap', fmt.datetime(u.ts))))))
@@ -1398,7 +1398,7 @@
       const falta = E.faltaAssinar(op);
       return ui.card({ title: 'Cessão em assinatura', subtitle: 'A Mesa pode encerrar a qualquer momento, com motivo (R3, fica na trilha)', actions: [op.assinaturaLimite ? ui.countdown(op.assinaturaLimite, { prefix: 'prazo em', endLabel: 'prazo encerrado', warnMs: 4 * 3600e3 }) : null] },
         h('div.stack.tight', ui.kv([['Falta assinar', FALTA_ROTULO[falta]], ['Prazo de assinatura', op.assinaturaLimite ? fmt.datetime(op.assinaturaLimite) : '—'], ['Lembrete enviado', op.lembreteCessaoEnviado ? 'Sim' : 'Ainda não']], { cols: 2 }),
-          ui.btn('Encerrar com motivo', Object.assign({ variant: 'danger', icon: 'ban', onclick: Ops.guard('ops.cessao', () => C.cessaoUI.encerrar(op.id, { quem: 'mesa' })) }, Ops.permBtn('ops.cessao')))));
+          ui.btn('Encerrar com motivo', Object.assign({ variant: 'danger', icon: 'ban', onclick: Ops.guard('ops.cessao', () => C.cessaoUI.encerrar(op.id)) }, Ops.permBtn('ops.cessao')))));
     }
     if (['cancelada', 'expirada'].includes(op.status) && op.motivoEncerramento) return ui.callout({ tone: op.status === 'expirada' ? 'warn' : 'error', title: E.MOTIVOS_CESSAO[op.motivoEncerramento], text: `${op.motivo || ''}${op.motivo ? '. ' : ''}Encerrada em ${fmt.datetime(op.encerradaEm)}. Faltava assinar: ${FALTA_ROTULO[op.faltavaAssinar] || '—'}.` });
     return null;
@@ -1418,7 +1418,7 @@
         { key: 'face', label: 'Face', align: 'right', mobile: 'hide', render: (o) => h('span.num.nowrap', fmt.brl(o.face, { round: true })) },
         { key: 'falta', label: 'Falta assinar', render: (o) => ui.badge(FALTA_ROTULO[E.faltaAssinar(o)], E.faltaAssinar(o) === 'ambos' ? 'red' : 'amber') },
         { key: 'prazo', label: 'Prazo', mobile: 'secondary', render: (o) => h('div', h('div.small.nowrap', o.assinaturaLimite ? fmt.datetime(o.assinaturaLimite) : '—'), o.assinaturaLimite ? ui.countdown(o.assinaturaLimite, { endLabel: 'prazo encerrado', warnMs: 4 * 3600e3 }) : null) },
-        { key: 'ac', label: '', render: (o) => h('div.row', ui.btn('Ver', { size: 'sm', variant: 'ghost', onclick: () => abrirOp360(o.id) }), ui.btn('Encerrar com motivo', Object.assign({ size: 'sm', variant: 'danger', icon: 'ban', onclick: Ops.guard('ops.cessao', () => C.cessaoUI.encerrar(o.id, { quem: 'mesa' })) }, Ops.permBtn('ops.cessao')))) },
+        { key: 'ac', label: '', render: (o) => h('div.row', ui.btn('Ver', { size: 'sm', variant: 'ghost', onclick: () => abrirOp360(o.id) }), ui.btn('Encerrar com motivo', Object.assign({ size: 'sm', variant: 'danger', icon: 'ban', onclick: Ops.guard('ops.cessao', () => C.cessaoUI.encerrar(o.id)) }, Ops.permBtn('ops.cessao')))) },
       ],
       empty: ui.empty({ icon: 'file-signature', title: 'Nenhuma cessão em assinatura', text: 'Quando um cedente aceitar uma oferta, a cessão aparece aqui até as duas partes assinarem.' }) }));
     const recentes = ui.live(['operacoes'], () => {

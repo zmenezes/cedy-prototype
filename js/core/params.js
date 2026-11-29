@@ -347,7 +347,7 @@
   P.def('cessao.lembreteHorasAntes', { rotulo: 'Lembrete de assinatura: horas antes do prazo', grupo: 'Cessão', decisao: 'D15', tipo: 'int', unidade: 'horas', padrao: 4, min: 1, max: 24, niveis: ['plataforma', 'programa'], inferencia: true,
     descricao: 'Quem ainda não assinou a cessão recebe um aviso, uma vez, esta quantidade de horas antes do fim do prazo de assinatura.' });
   P.def('cessao.desistenciaPermitida', { rotulo: 'Financiador pode desistir antes do prazo de assinatura', grupo: 'Cessão', decisao: 'D15', tipo: 'bool', padrao: true, niveis: ['plataforma', 'programa'], congela: true, inferencia: true,
-    descricao: 'Desligado, o financiador vencedor não desiste da cessão: só a expiração, o cedente (depois do prazo) ou a Mesa encerram. A desistência não tem tarifa: a tarifa de desistência da configuração é apenas indicativa e não é cobrada neste protótipo.' });
+    descricao: 'Desligado, o financiador vencedor não desiste da cessão: só a expiração ou a Mesa encerram. A desistência não tem tarifa: a tarifa de desistência da configuração é apenas indicativa e não é cobrada neste protótipo.' });
 
   /* ----- Onda 3 (dinheiro): Pix exato, premiação, contestação, KYC e comprovante de entrega (decisões 6, 8 a 10 e 16 do grilling) ----- */
   P.def('conciliacao.pagoDiretoAutomatico', { rotulo: 'Pix exato de título não antecipado baixa o título sozinho', grupo: 'Conciliação', decisao: 'G6', tipo: 'bool', padrao: true, niveis: ['plataforma'], inferencia: true,

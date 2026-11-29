@@ -509,9 +509,18 @@
     cand.forEach((c) => { vals[c.op.id] = 0; });
     const restoBox = h('div');
     const prevBox = h('div');
+    const temDiretos = !!(caso.sugestao && caso.sugestao.diretos && caso.sugestao.diretos.length);
     const drawResto = () => {
       const soma = C.round2(C.sum(Object.keys(vals), (k) => vals[k] || 0));
       const resto = C.round2(linha.valor - soma);
+      if (temDiretos && soma === 0) {
+        C.mount(restoBox, h('div.small.muted', 'Nada rateado para operação antecipada: a decisão está nos títulos não antecipados acima.'));
+        C.mount(prevBox, h('div.stack.tight',
+          h('div.small', h('strong', 'Baixar como pago direto: '), 'o título passa a pago pelo sacado, sem antecipação. Não há repasse a financiador e não entra Recurso Livre; só a diferença de valor, se houver, vira Recurso Livre do cedente.'),
+          h('div.small.muted', 'Rateio para operação antecipada: preencha os campos ao lado. Aí valem repasse ao financiador em até 1 dia útil e Recurso Livre pela sobra.')));
+        cand.forEach((c) => { ecos[c.op.id].textContent = ''; });
+        return;
+      }
       cand.forEach((c) => { const v = vals[c.op.id] || 0; ecos[c.op.id].textContent = v > 0 ? `${fmt.brl(v)} de ${fmt.brl(linha.valor)}` : ''; });
       C.mount(restoBox, h('div.stack.tight', h('div.ops-sum',
         h('span', h('strong.num.nowrap', fmt.brl(soma)), h('span.muted', ' rateados')),

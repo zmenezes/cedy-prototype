@@ -48,7 +48,7 @@
   R.PORTE = { Grande: 100, Médio: 70, Pequeno: 40 };
   R.COR = { A: 'green', B: 'teal', C: 'amber', D: 'red' };
   R.FATORES = [
-    { id: 'pontualidade', rotulo: 'Pontualidade de pagamento', regra: 'Atraso médio de pagamento em dias: cada dia acima de zero tira 6 pontos.' },
+    { id: 'pontualidade', rotulo: 'Pontualidade de pagamento', regra: 'Atraso médio dos títulos já pagos na Cedy (vencimento até o pagamento, em dias): cada dia acima de zero tira 6 pontos; sem título pago usa 60. Títulos vencidos em aberto não entram na média e são mostrados à parte.' },
     { id: 'restricoes', rotulo: 'Restrições cadastrais', regra: 'Sem restrição vale 100; com restrição (protesto, cadastro) vale 0.' },
     { id: 'porte', rotulo: 'Porte do sacado', regra: 'Grande 100, Médio 70, Pequeno 40; sem informação 50.' },
     { id: 'setor', rotulo: 'Risco do setor', regra: 'Tabela de risco por setor (energia e telecom no alto; construção no baixo).' },
@@ -77,10 +77,12 @@
   /** Fatores do provedor Cedy para um sacado. */
   R.fatores = function (sac) {
     const p = pesos();
-    const d = sac.pagamentoMedioDias;
+    const pt = E.met.pontualidadeSacado(sac.id);
+    const d = pt.media;
+    const aberto = pt.vencidos.length ? `; ${pt.vencidos.length} título(s) vencido(s) em aberto, maior atraso de ${Math.max(...pt.vencidos.map((x) => x.dias))} dia(s), fora da média` : '';
     const hist = historicoPlataforma(sac.id);
     const bruto = {
-      pontualidade: { valor: d === undefined || d === null ? 60 : clamp(Math.round(100 - 6 * Math.max(0, d)), 0, 100), detalhe: d === undefined || d === null ? 'sem dado de pagamento' : `atraso médio de ${d} dia(s)` },
+      pontualidade: { valor: d === null ? 60 : clamp(Math.round(100 - 6 * Math.max(0, d)), 0, 100), detalhe: (d === null ? 'sem histórico de títulos pagos na plataforma (usa 60)' : `${d > 0 ? 'atraso' : 'pagamento'} médio de ${fmt.num(d, 1)} dia(s) em ${pt.nPagos} título(s) pago(s)`) + aberto },
       restricoes: { valor: sac.restricao ? 0 : 100, detalhe: sac.restricao ? 'restrição: ' + sac.restricao : 'sem restrição cadastral' },
       porte: { valor: R.PORTE[sac.porteSacado] !== undefined ? R.PORTE[sac.porteSacado] : 50, detalhe: sac.porteSacado ? 'porte ' + sac.porteSacado : 'porte não informado' },
       setor: { valor: R.SETOR_RISCO[sac.setor] !== undefined ? R.SETOR_RISCO[sac.setor] : 55, detalhe: sac.setor ? 'setor ' + sac.setor : 'setor não informado' },
@@ -274,7 +276,7 @@
     scr(sac) {
       if (!sac) return { resultado: 'pendente', msg: 'Sacado novo: a consulta ao SCR fica com a Mesa de Operações.' };
       if (sac.restricao) return { resultado: 'aviso', msg: 'Apontamento de restrição no SCR (resultado simulado).' };
-      if ((sac.pagamentoMedioDias || 0) >= 10) return { resultado: 'aviso', msg: `Atraso médio de ${sac.pagamentoMedioDias} dias no histórico (resultado simulado).` };
+      { const pt = E.met.pontualidadeSacado(sac.id); if (pt.media !== null && pt.media >= 10) return { resultado: 'aviso', msg: `Atraso médio de ${fmt.num(pt.media, 1)} dias nos ${pt.nPagos} título(s) pago(s) na Cedy (resultado simulado).` }; }
       return { resultado: 'ok', msg: 'Sem apontamentos relevantes no SCR (resultado simulado).' };
     },
     restritivos(sac) {

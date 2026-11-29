@@ -27,7 +27,23 @@
     'repactuacao.parcela_paga': ['circle-check', 'green'], 'repactuacao.quitada': ['badge-check', 'green'], 'repactuacao.quebrada': ['triangle-alert', 'red'], 'repactuacao.extinta': ['ban', 'neutral'], 'repactuacao.reembolso': ['rotate-ccw', 'teal'],
   };
   /** entradas da trilha para uma entidade ({kind:'operacao'|'lote'|'titulo'|'extrato', id}) como itens de ui.timeline, mais antigas primeiro */
-  F.timelineItems = (kind, id, o = {}) => ledger.forEntity(kind, id).slice().sort((a, b) => a.ts - b.ts).map((e) => { const [ic, tone] = ACAO[e.acao] || ['circle', 'neutral']; return { icon: ic, tone, title: e.resumo, ts: e.ts, actor: e.actor.nome, tag: e.classe === 'R3' ? h('span.badge.badge-neutral', { style: 'margin-left:8px', title: 'Classe de risco R3: ação com dinheiro ou cessão' }, 'R3') : null }; });
+  F.timelineItems = (kind, id, o = {}) => {
+    const op = kind === 'operacao' ? db.get('operacoes', id) : null;
+    const anonimo = session.role() === 'cedente' && op && op.canal !== 'balcao' && !op.financiadorId;
+    return ledger.forEntity(kind, id).slice().sort((a, b) => a.ts - b.ts).map((e) => {
+      const [ic, tone] = ACAO[e.acao] || ['circle', 'neutral'];
+      let title = e.resumo; let actor = e.actor.nome;
+      // Projeta a identidade para o cedente; a trilha íntegra continua disponível à Mesa.
+      if (anonimo && ['lance.registrado', 'lance.retirado'].includes(e.acao)) {
+        actor = 'Financiador anônimo';
+        const lance = e.detalhe && e.detalhe.lanceId ? db.get('lances', e.detalhe.lanceId) : null;
+        title = e.acao === 'lance.retirado' ? 'Oferta retirada após o período de firmeza'
+          : lance ? `Oferta de ${fmt.taxa(lance.taxaAm)} em ${id} (líquido ${fmt.brl(lance.liquido)})`
+          : 'Oferta registrada em ' + id;
+      }
+      return { icon: ic, tone, title, ts: e.ts, actor, tag: e.classe === 'R3' ? h('span.badge.badge-neutral', { style: 'margin-left:8px', title: 'Classe de risco R3: ação com dinheiro ou cessão' }, 'R3') : null };
+    });
+  };
   F.timeline = (kind, id, o = {}) => { const items = F.timelineItems(kind, id, o); return items.length ? ui.timeline(items) : ui.empty({ icon: 'history', title: 'Sem eventos ainda', text: 'Os eventos desta operação aparecem aqui assim que acontecerem.' }); };
 
   /* ---------------------- assinatura com ICP-Brasil ---------------------- */

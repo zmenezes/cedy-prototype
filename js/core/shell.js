@@ -371,7 +371,7 @@
       ui.card({ title: 'Mercado e Mesa' },
         ui.switch({ label: 'Mercado simulado dando lances', hint: 'Outros financiadores cobrem ofertas abertas (dentro das próprias políticas).', checked: prefs.market, onChange: (v) => prefs.setMarket(v) }),
         h('div.sp-3'), ui.switch({ label: 'Mesa de Operações simulada (somente demonstração)', hint: 'Aprova lotes sem erro ao fim do SLA se ninguém decidir antes. Desligada por padrão: o padrão do piloto é a pessoa decidir sempre.', checked: db.cfg().mesaSimulada, onChange: (v) => db.setCfg({ mesaSimulada: v }) }),
-        h('div.sp-3'), h('div.demo-jumps', ui.btn('Forçar lance de mercado', { size: 'sm', icon: 'gavel', onclick: () => { const r = C.engine.mercadoTick(true); ui.toast(r.ok ? 'Lance de mercado dado' : 'Nenhum lance dado', { type: r.ok ? 'success' : 'warn', text: r.ok ? `${r.financiador} ofertou ${fmt.taxa(r.taxaAm)} em ${r.opId}${r.aceiteAutomatico ? '; o aceite automático fechou a operação' : ''}.` : r.motivo }); } }), ui.btn('Gerar crédito de sacado', { size: 'sm', icon: 'banknote', onclick: () => demoCredit() }))),
+        h('div.sp-3'), h('div.demo-jumps', ui.btn('Forçar lance de mercado', { size: 'sm', icon: 'gavel', onclick: () => { const r = C.engine.mercadoTick(true); ui.toast(r.ok ? 'Lance de mercado dado' : 'Nenhum lance dado', { type: r.ok ? 'success' : 'warn', text: r.ok ? `${r.financiador} ofertou ${fmt.taxa(r.taxaAm)} em ${r.opId}${r.aceiteAutomatico ? '; o aceite automático fechou a operação' : ''}.` : r.motivo }); } }), ui.btn('Gerar crédito de sacado', { size: 'sm', icon: 'banknote', onclick: () => demoCredit() }), ui.btn('Montar empate de Pix', { size: 'sm', icon: 'git-compare', onclick: () => demoEmpatePix() }))),
       C.comUI && C.comUI.demoCard ? C.comUI.demoCard() : null,
       ui.card({ title: 'Dados' }, h('p.muted', 'Restaura as empresas, títulos, operações e a trilha ao estado inicial.'), ui.btn('Restaurar dados de demonstração', { variant: 'danger', icon: 'rotate-ccw', onclick: async () => { if (await ui.confirm({ title: 'Restaurar dados?', text: 'Tudo o que você fez neste navegador será descartado.', tone: 'danger', confirmLabel: 'Restaurar' })) { C.store.reset(C.seed.build); C.router.resetStack(); C.auth.logout(true); } } })));
     ui.drawer({ title: 'Painel de demonstração', icon: 'wand-sparkles', body, size: 'md' });
@@ -381,6 +381,23 @@
     if (!pagas.length) return ui.toast('Nenhuma operação a vencer');
     const o = pagas[Math.floor(Math.random() * pagas.length)]; const t = db.get('titulos', o.tituloIds.find((id) => !['liquidado', 'recomprado'].includes(db.get('titulos', id).status)) || o.tituloIds[0]); const s = db.get('orgs', t.sacadoId);
     C.engine.entradaExtrato({ cedenteId: o.cedenteId, valor: C.engine.saldoAberto(o) * (0.62 + Math.random() * 0.4), pagadorCnpj: s.cnpj, pagadorNome: s.nome, descricao: 'Pagamento duplicata (demonstração)' }); ui.toast('Crédito simulado lançado', { type: 'success', text: s.fantasia });
+  }
+  /** Monta o empate de Pix: um gêmeo do maior título livre da Aurora no sacado Boa Compra (mesmo valor e vencimento) e um Pix exato sem citar a nota. */
+  function demoEmpatePix() {
+    const E = C.engine; const ced = db.get('orgs', 'c-aurora'); const sac = db.get('orgs', 's-boacompra');
+    if (!ced || !sac) return ui.toast('Cenário indisponível', { type: 'warn', text: 'A Aurora e a Boa Compra precisam existir nos dados.' });
+    const livres = db.all('titulos').filter((t) => t.orgId === ced.id && t.sacadoId === sac.id && t.status === 'disponivel');
+    const base = livres.filter((t) => !t.demoEmpate).sort((a, b) => b.valor - a.valor)[0];
+    if (!base) return ui.toast('Sem título livre para montar o empate', { type: 'warn', text: 'A Aurora não tem título disponível da Boa Compra. Restaure os dados de demonstração.' });
+    let gemeo = livres.find((t) => t.demoEmpate && t.valor === base.valor);
+    if (!gemeo) {
+      const num = 1 + Math.max(...db.all('titulos').map((t) => parseInt(String(t.numero || '').replace(/\D/g, '').slice(0, 5), 10) || 0));
+      const id = 'T-' + (30000 + db.all('titulos').length + 1);
+      gemeo = db.put('titulos', Object.assign({}, base, { id, numero: 'NF ' + num + '/001', chave: E.gerarChave({ uf: 35, aamm: '2611', cnpj: ced.cnpj, numero: num }), demoEmpate: true, flags: [], pagoParcial: 0 }));
+    }
+    const l = E.entradaExtrato({ cedenteId: ced.id, valor: base.valor, pagadorCnpj: sac.cnpj, pagadorNome: sac.nome, descricao: 'Pix recebido (demonstração: empate)' });
+    const caso = db.where('casosMesa', (c) => c.linhaId === l.id)[0];
+    ui.toast(caso ? 'Empate de Pix montado' : 'Pix lançado', { type: caso ? 'success' : 'warn', text: caso ? `${base.numero} e ${gemeo.numero} têm ${fmt.brl(base.valor)}. Abra a Mesa Conciliadora para desempatar.` : 'O crédito foi conciliado sem empate (verifique os títulos livres).' });
   }
   C.shell.openDemo = openDemo;
 
