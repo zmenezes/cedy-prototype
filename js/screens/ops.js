@@ -281,14 +281,17 @@
     const mantidos = validos.filter((t) => !(excl && excl.has(t.id)));
     if (!mantidos.length) { ui.toast('Nada para aprovar', { type: 'warn', text: 'Todos os títulos foram excluídos: recuse o lote com um motivo.' }); return; }
     const nomes = mantidos.slice(0, 3).map((t) => t.numero).join(', ') + (mantidos.length > 3 ? ` e mais ${mantidos.length - 3}` : '');
+    const pendentes = mantidos.filter((t) => E.chk.pendenciaDocumento(t));
+    const livres = mantidos.length - pendentes.length;
+    const pendTxt = pendentes.length ? ` ${fmt.plural(pendentes.length, 'título ficará', 'títulos ficarão')} em pendência de documento (comprovante de entrega): ${pendentes.slice(0, 3).map((t) => t.numero).join(', ')}${pendentes.length > 3 ? ` e mais ${pendentes.length - 3}` : ''}.` : '';
     ui.confirm({ title: modo === 'parcial' ? 'Aprovar parcialmente?' : 'Aprovar lote?', tone: 'primary', confirmLabel: 'Aprovar',
-      text: `${fmt.plural(mantidos.length, 'título fica disponível', 'títulos ficam disponíveis')} (${fmt.brl(C.round2(C.sum(mantidos, (t) => t.valor)))}): ${nomes}.${excl && excl.size ? ` ${fmt.plural(excl.size, 'título será recusado', 'títulos serão recusados')}.` : ''} O cedente é avisado na hora.`,
+      text: `${fmt.plural(livres, 'título fica disponível', 'títulos ficam disponíveis')} (${fmt.brl(C.round2(C.sum(mantidos.filter((t) => !E.chk.pendenciaDocumento(t)), (t) => t.valor)))})${livres ? ': ' + mantidos.filter((t) => !E.chk.pendenciaDocumento(t)).slice(0, 3).map((t) => t.numero).join(', ') + (livres > 3 ? ` e mais ${livres - 3}` : '') : ''}.${pendTxt}${excl && excl.size ? ` ${fmt.plural(excl.size, 'título será recusado', 'títulos serão recusados')}.` : ''} O cedente é avisado na hora.`,
     }).then((v) => {
       if (!v) return;
       if (modo === 'parcial') excl.forEach((motivo, id) => db.patch('titulos', id, { status: 'recusado', motivoRecusa: motivo || 'Excluído pela Mesa na aprovação parcial' }));
       const r = E.decidirLote(lote.id, 'aprovar', { userId: meId() });
       if (!r.ok) { ui.toast('Não foi possível decidir', { type: 'error', text: r.erro }); return; }
-      ui.toast(modo === 'parcial' ? 'Lote aprovado parcialmente' : 'Lote aprovado', { type: 'success', text: `${fmt.plural(mantidos.length, 'título liberado', 'títulos liberados')} para antecipação.` });
+      ui.toast(modo === 'parcial' ? 'Lote aprovado parcialmente' : 'Lote aprovado', { type: 'success', text: `${fmt.plural(livres, 'título liberado', 'títulos liberados')} para antecipação${pendentes.length ? `; ${fmt.plural(pendentes.length, 'título aguarda', 'títulos aguardam')} o comprovante de entrega` : ''}.` });
       C.router.go('/ops/mesa/' + lote.id);
     });
   }
@@ -323,7 +326,7 @@
     const aprovado = lote.status === 'aprovado';
     return ui.callout({ tone: aprovado ? 'success' : 'error', icon: aprovado ? 'badge-check' : 'file-x',
       title: `${aprovado ? 'Lote aprovado' : 'Lote recusado'} por ${String(lote.decididoPor || 'Mesa').split(' · ')[0]}`,
-      text: `${aprovado ? 'Títulos liberados no app do cedente.' : `Motivo: ${lote.motivo || 'não informado'}.`} Decidido ${fmt.rel(lote.decididoEm || lote.criadoEm)}.`,
+      text: `${aprovado ? (db.where('titulos', (t) => t.status === 'pendencia_documento' && lote.titulos.includes(t.id)).length ? 'Títulos liberados no app do cedente; os que estão sem comprovante de entrega ficam em pendência de documento.' : 'Títulos liberados no app do cedente.') : `Motivo: ${lote.motivo || 'não informado'}.`} Decidido ${fmt.rel(lote.decididoEm || lote.criadoEm)}.`,
       actions: [next ? ui.btn(`Próximo da fila: ${next.id}`, { variant: 'primary', size: 'sm', icon: 'arrow-right', route: '/ops/mesa/' + next.id }) : null, ui.btn('Voltar para a fila', { size: 'sm', route: '/ops/mesa' })] });
   }
 

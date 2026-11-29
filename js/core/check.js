@@ -554,7 +554,7 @@
   M.situacao = function (lote) {
     const faixa = M.faixaDoLote(lote); const produtoId = prodDoLote(lote);
     const modo = M.modoDaFaixa(faixa, produtoId);
-    const motor = M.decisaoMotor(lote);
+    const motor = lote.status !== 'validando' && lote.decisaoMotor ? { decisao: lote.decisaoMotor, motivos: lote.motivosMotor || [] } : M.decisaoMotor(lote);
     const decisorTipo = modo === 'autonomo' && motor.decisao === 'aprovar' ? 'motor' : 'pessoa';
     return { faixa, faixaRotulo: faixaRot(faixa), modo, modoRotulo: M.MODOS_CURTO[modo], motor, decisorTipo,
       quemDecide: modo === 'autonomo' ? (motor.decisao === 'aprovar' ? 'Motor, no fim do prazo, com amostragem humana' : 'Pessoa (o motor encaminhou: há erro)') : modo === 'assistido' ? 'Pessoa, com a proposta do motor pré-selecionada' : modo === 'sombra' ? 'Pessoa (o motor decide em sombra e a concordância é medida)' : 'Pessoa da Mesa' };
@@ -565,7 +565,7 @@
     const tipo = act && act.tipo === 'motor' ? 'motor' : act && act.tipo === 'agente' ? 'agente' : 'pessoa';
     const simulada = !!(act && act.simulada);
     const detalhe = { faixa: s.faixa, modoMesa: simulada ? 'simulada (demonstração)' : s.modo, decisor: tipo, decisaoMotor: s.motor.decisao };
-    const patch = { decididoPorId: tipo === 'pessoa' && !simulada && act && act.id && db.get('users', act.id) ? act.id : null, decididoTipo: simulada ? 'motor' : tipo, faixa: s.faixa, modoMesa: simulada ? 'simulada' : s.modo };
+    const patch = { decididoPorId: tipo === 'pessoa' && !simulada && act && act.id && db.get('users', act.id) ? act.id : null, decididoTipo: simulada ? 'motor' : tipo, faixa: s.faixa, modoMesa: simulada ? 'simulada' : s.modo, decisaoMotor: s.motor.decisao, motivosMotor: s.motor.motivos };
     if (tipo === 'pessoa' && !simulada && ['sombra', 'assistido'].includes(s.modo)) {
       const concorda = (decisao === 'aprovar') === (s.motor.decisao === 'aprovar');
       detalhe.concordancia = concorda; patch.concordaMotor = concorda;

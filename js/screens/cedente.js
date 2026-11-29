@@ -261,8 +261,8 @@
     let drawer = null;
     const acoes = [];
     if (E.tituloOfertavel(t0)) acoes.push(ui.btn('Antecipar', Object.assign({ variant: 'primary', icon: 'plus', onclick: () => C.router.go('/cedente/nova-operacao?titulos=' + t0.id) }, pub ? {} : noPerm('publicar'))));
-    if (['validando', 'recusado'].includes(t0.status) && flags0.some((f) => f.codigo.startsWith('LASTRO'))) acoes.push(ui.btn('Reenviar documento', { icon: 'upload', onclick: () => reenviarDoc(t0) }));
-    if (t0.status === 'pendencia_documento' && !E.tituloVencido(t0)) acoes.push(ui.btn('Anexar comprovante', { variant: 'primary', icon: 'upload', onclick: () => reenviarDoc(t0) }));
+    if (['validando', 'recusado'].includes(t0.status) && flags0.some((f) => f.codigo.startsWith('LASTRO'))) acoes.push(ui.btn('Reenviar documento', { icon: 'upload', onclick: () => reenviarDoc(t0).then((feito) => { if (feito && drawer) drawer.close(true); }) }));
+    if (t0.status === 'pendencia_documento' && !E.tituloVencido(t0)) acoes.push(ui.btn('Anexar comprovante', { variant: 'primary', icon: 'upload', onclick: () => reenviarDoc(t0).then((feito) => { if (feito && drawer) drawer.close(true); }) }));
     if (t0.status === 'recusado') acoes.push(ui.btn('Remover', { variant: 'danger', icon: 'trash-2', onclick: async () => {
       if (!await ui.confirm({ title: 'Remover título recusado?', text: `${t0.numero}, ${fmt.brl(t0.valor)}. A remoção sai da sua base e fica na trilha.`, tone: 'danger', confirmLabel: 'Remover' })) return;
       ledger.append({ actor: E.actors.user(session.get().userId), acao: 'titulo.removido', entidade: { kind: 'titulo', id: t0.id }, resumo: `Título recusado ${t0.numero} removido pelo cedente`, classe: 'R1' });
@@ -302,7 +302,7 @@
         if (atual.status === 'pendencia_documento') {
           const r = E.anexarComprovante(atual.id, { userId: session.get().userId, arquivos: files.map((f) => f.name) });
           if (!r.ok) { ui.toast('Não foi possível anexar', { type: 'error', text: r.erro }); return; }
-          ui.toast(r.liberado ? 'Título liberado' : 'Comprovante anexado', { type: 'success', text: r.liberado ? `${atual.numero} saiu da pendência e está disponível para antecipar.` : 'Ainda há erros, veja as ocorrências.' });
+          if (!r.liberado) ui.toast('Comprovante anexado', { type: 'success', text: 'Ainda há erros, veja as ocorrências.' });
           m.close(true); return;
         }
         const nomes = files.map((f) => f.name.toLowerCase());

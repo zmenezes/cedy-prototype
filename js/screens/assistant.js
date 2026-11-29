@@ -293,7 +293,7 @@
       const venc = db.where('operacoes', (o) => o.financiadorId === orgId && ['vencida', 'parcial'].includes(o.status));
       if (!venc.length) return say('Nenhuma operação vencida na sua carteira.', [{ label: 'Ver carteira', route: '/financiador/carteira' }]);
       const com = venc.filter((o) => o.regressoAcionado).length;
-      return { nodes: [`${fmt.plural(venc.length, 'operação vencida', 'operações vencidas')}, saldo ${fmt.brl(C.round2(C.sum(venc, (o) => E.saldoAberto(o))))}. Regresso acionado em ${com}. ${venc.some((o) => !o.regresso) ? 'Atenção: há operação sem regresso.' : venc.length === 1 ? 'Ela tem regresso.' : 'Todas têm regresso.'}`],
+      return { nodes: [`${fmt.plural(venc.length, 'operação vencida', 'operações vencidas')}, saldo ${fmt.brl(C.round2(C.sum(venc, (o) => E.saldoAberto(o))))}. ${com ? 'Regresso acionado em ' + fmt.plural(com, 'operação', 'operações') : 'Regresso ainda não acionado'}. ${venc.some((o) => !o.regresso) ? 'Atenção: há operação sem regresso.' : venc.length === 1 ? 'Ela tem regresso.' : 'Todas têm regresso.'}`],
         acts: venc.slice(0, 2).map((o) => ({ label: o.id, route: '/financiador/operacoes/' + o.id })) };
     }
     if (/\bts\b|taxa de servico|fatura/.test(n)) {

@@ -968,7 +968,7 @@
     if (!need('ops.faturar')) return;
     const r = E.assumirContestacao(c.id, { userId: session.get().userId });
     if (!r.ok) { ui.toast('Não foi possível assumir', { type: 'error', text: r.erro }); return; }
-    ui.toast('Contestação assumida', { type: 'success', text: `Você responde por ela até ${fmt.date(c.slaAte)}.` });
+    ui.toast('Contestação assumida', { type: 'success', text: c.slaAte < C.clock.now() ? `O prazo venceu em ${fmt.date(c.slaAte)}: decida o quanto antes.` : `Você responde por ela até ${fmt.date(c.slaAte)}.` });
   }
 
   function fatPremios(comp) {

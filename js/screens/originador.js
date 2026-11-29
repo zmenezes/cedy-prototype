@@ -725,7 +725,7 @@
       h('div.grid.g4.keep2',
         ui.kpi({ label: 'Comissão estimada do mês', value: Math.round(parteMes), fmt: 'brl', icon: 'hand-coins', tone: 'amber', hint: `${fmt.monthLong(comp)} · split ${s.splitPct}% · até a apuração` }),
         ui.kpi({ label: 'Comissão acumulada', value: Math.round(total), fmt: 'brl', icon: 'award', hint: `${fmt.plural(prem.length, 'competência', 'competências')} apuradas` }),
-        ui.kpi({ label: 'Repasse devido', value: Math.round(pendTot), fmt: 'brl', icon: 'flag', tone: pend.length ? 'amber' : 'green', hint: pend.length ? `${fmt.plural(pend.length, 'competência devida', 'competências devidas')}: a Cedy já pagou` : (aguardTot || contestTot) ? `Ainda não devido: ${aguardTot ? fmt.brl(aguardTot) + ' aguardam a Cedy' : ''}${aguardTot && contestTot ? ' · ' : ''}${contestTot ? fmt.brl(contestTot) + ' em contestação' : ''}` : 'Tudo repassado' }),
+        ui.kpi({ label: 'Repasse devido', display: fmt.brl(C.round2(pendTot)), icon: 'flag', tone: pend.length ? 'amber' : 'green', hint: pend.length ? `${fmt.plural(pend.length, 'competência devida', 'competências devidas')}: a Cedy já pagou` : (aguardTot || contestTot) ? `Ainda não devido: ${aguardTot ? fmt.brl(aguardTot) + ' aguardam a Cedy' : ''}${aguardTot && contestTot ? ' · ' : ''}${contestTot ? fmt.brl(contestTot) + ' em contestação' : ''}` : 'Tudo repassado' }),
         ui.kpi({ label: 'Próximo pagamento Cedy', value: 'dia 20', icon: 'calendar-days', hint: fmt.date(prox20) })),
       ui.card({ class: 'orig-flat', title: 'Extrato por competência', subtitle: 'Toque numa linha para ver o demonstrativo da competência.' },
         prem.length ? ui.table({ rows: prem, rowKey: (p) => p.id, onRowClick: (p) => subDemoDrawer(p, s), columns: [
