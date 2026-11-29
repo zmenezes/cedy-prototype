@@ -11,7 +11,7 @@
   const myUserId = () => (session.get() || {}).userId;
   const myOrg = () => db.get('orgs', me()) || {};
   const pol = () => myOrg().politica || {};
-  const passo = () => (db.cfg().passoMinLance || 0.01);
+  const passo = () => E.passoLance();
   const r2 = C.round2;
   const dis = (p) => ({ disabled: true, title: C.cannotMsg(p) });
   const canLance = () => C.can('lance');
@@ -28,7 +28,7 @@
 
   const OPEN = ['cessao', 'aguardando_pagamento', 'paga', 'vencida', 'parcial'];
   const myOps = () => db.where('operacoes', (o) => o.financiadorId === me() && OPEN.includes(o.status));
-  const abertasVitrine = () => db.where('operacoes', (o) => o.status === 'aberta' && o.canal === 'vitrine').sort((a, b) => a.validadeAte - b.validadeAte);
+  const abertasVitrine = () => db.where('operacoes', (o) => o.status === 'aberta' && o.canal === 'vitrine' && E.opOfertavel(o)).sort((a, b) => a.validadeAte - b.validadeAte);
   const meuBalcao = () => db.where('operacoes', (o) => o.canal === 'balcao' && o.financiadorAlvoId === me()).sort((a, b) => (b.publicadaEm || b.criadaEm) - (a.publicadaEm || a.criadaEm));
 
   /** Letras estaveis por operacao para os concorrentes anonimos. */
@@ -58,7 +58,6 @@
     return ui.badge('Fora da política', 'red', { dot: true, title: (p.motivos || []).join('; ') });
   }
 
-  function minNext(op) { const m = E.melhorLance(op.id); return m ? r2(m.taxaAm - passo()) : null; }
 
   /** Fluxo de cobertura: oferta exatamente um passo abaixo da melhor, com confirmacao da firmeza. */
   function cobrirFlow(op) {
@@ -79,38 +78,16 @@
     });
   }
 
-  /** Regresso a partir do financiador: confirmacao com valores, motor executa. */
-  function regressoFlow(opId) {
-    const op = db.get('operacoes', opId);
-    if (!op) return;
-    if (!C.can('operar')) { ui.toast('Sem permissão', { type: 'warn', text: C.cannotMsg('operar') }); return; }
-    const abertas = titulos(op).filter((t) => !['liquidado', 'recomprado'].includes(t.status));
-    const vMin = Math.min(...abertas.map((t) => t.vencimento));
-    const dias = Math.max(1, cal.daysBetween(vMin, now()));
-    const saldo = E.saldoAberto(op);
-    const encargos = r2(saldo * 0.02 + saldo * 0.01 * dias / 30);
-    const total = r2(saldo + encargos);
-    const ate = cal.addUteis(now(), 5);
-    ui.confirm({
-      title: 'Acionar regresso em ' + op.id, icon: 'rotate-ccw', tone: 'danger', confirmLabel: 'Acionar regresso',
-      text: 'O cedente será notificado e deverá recomprar os títulos em até 5 dias úteis.',
-      children: ui.kv([['Saldo em aberto', fmt.brl(saldo)], ['Multa (2%)', fmt.brl(r2(saldo * 0.02))], ['Mora (1% a.m., ' + dias + ' dias)', fmt.brl(r2(saldo * 0.01 * dias / 30))], ['Total da recompra', h('strong', fmt.brl(total))], ['Prazo da recompra', fmt.date(ate)]]),
-    }).then((okc) => {
-      if (!okc) return;
-      const r = E.acionarRegresso(opId, myUserId());
-      if (r.ok) ui.toast('Regresso acionado', { type: 'success', text: `Recompra de ${fmt.brl(total)} devida até ${fmt.date(ate)}.` });
-      else ui.toast('Não foi possível acionar', { type: 'error', text: r.erro });
-    });
-  }
+  /** Regresso a partir do financiador: valores, carência e prazo vêm do motor (E.pv); o fluxo é único em C.pvUI.acionarRegresso. */
+  function regressoFlow(opId) { C.pvUI.acionarRegresso(opId); }
   /* ============================ /financiador (inicio) ============================ */
   function itensPendentes() {
     const items = [];
     const mine = myOps();
-    mine.filter((o) => o.status === 'cessao').forEach((o) => {
-      const ct = o.contratoId && db.get('contratos', o.contratoId);
-      const euAssinei = ct && (ct.assinaturas || []).some((s) => s.parte === 'financiador');
-      if (ct && !euAssinei) items.push({ icon: 'file-signature', tone: 'amber', title: `Assine a cessão de ${o.id}`, sub: `${fmt.brl(o.liquido)} a pagar, ${(db.get('orgs', o.cedenteId) || {}).fantasia || 'cedente'}`,
-        side: o.pagamentoLimite ? ui.countdown(o.pagamentoLimite, { prefix: 'pagar até', endLabel: 'limite estourado' }) : null,
+    // mesma regra do detalhe da operação: assinatura em qualquer ordem, quem falta vem de E.faltaAssinar
+    mine.filter((o) => o.status === 'cessao' && ['financiador', 'ambos'].includes(E.faltaAssinar(o))).forEach((o) => {
+      items.push({ icon: 'file-signature', tone: 'amber', title: `Assine a cessão de ${o.id}`, sub: `${fmt.brl(o.liquido)} a pagar, ${(db.get('orgs', o.cedenteId) || {}).fantasia || 'cedente'}${E.faltaAssinar(o) === 'ambos' ? '. O cedente também ainda não assinou' : ''}`,
+        side: o.assinaturaLimite ? ui.countdown(o.assinaturaLimite, { prefix: 'prazo em', endLabel: 'prazo encerrado', warnMs: 4 * 3600e3 }) : null,
         action: C.can('assinar') ? ui.btn('Assinar', { size: 'sm', variant: 'primary', onclick: () => F.assinar(o.contratoId, 'financiador') }) : ui.btn('Assinar', Object.assign({ size: 'sm', variant: 'primary' }, dis('assinar'))) });
     });
     mine.filter((o) => o.status === 'aguardando_pagamento').forEach((o) => {
@@ -126,7 +103,7 @@
         side: ui.countdown(o.validadeAte, { prefix: 'encerra em', endLabel: 'leilão encerrado' }),
         action: C.can('lance') ? ui.btn('Cobrir', { size: 'sm', onclick: () => cobrirFlow(o) }) : ui.btn('Cobrir', Object.assign({ size: 'sm' }, dis('lance'))) });
     });
-    meuBalcao().filter((o) => o.status === 'aberta').forEach((o) => {
+    meuBalcao().filter((o) => o.status === 'aberta' && E.opOfertavel(o)).forEach((o) => {
       items.push({ icon: 'handshake', tone: 'teal', title: `Balcão: ${(db.get('orgs', o.cedenteId) || {}).fantasia || 'cedente'} aguarda sua oferta em ${o.id}`, sub: `${fmt.brl(o.face)} · prazo médio ${o.prazoMedio || '—'} dias`,
         side: ui.countdown(o.validadeAte, { prefix: 'encerra em', endLabel: 'oferta encerrada' }),
         action: ui.btn('Ver e ofertar', { size: 'sm', variant: 'primary', route: '/financiador/vitrine/' + o.id }) });
@@ -143,32 +120,35 @@
   }
 
   function cardPendentes() {
-    return ui.live(['operacoes', 'lances', 'contratos', 'faturas'], () => {
+    return ui.live(['operacoes', 'lances', 'contratos', 'faturas', 'orgs'], () => {
       const items = itensPendentes();
-      if (!items.length) return ui.card({ title: 'Ações pendentes' }, ui.empty({ icon: 'circle-check', title: 'Nada pendente', text: 'Nenhuma assinatura, pagamento, cobertura ou fatura precisa de você agora.' }));
+      const rep = E.reputacaoCessao(session.get().orgId);
+      const repLinha = rep.total ? h('div.small.muted', `Reputação nas cessões: ${fmt.plural(rep.total, 'ocorrência registrada', 'ocorrências registradas')} (cessão sem assinatura no prazo ou desistência). Cada uma fica na trilha da operação.`) : null;
+      if (!items.length) return ui.card({ title: 'Ações pendentes' }, ui.empty({ icon: 'circle-check', title: 'Nada pendente', text: 'Nenhuma assinatura, pagamento, cobertura ou fatura precisa de você agora.' }), repLinha);
       return ui.card({ title: 'Ações pendentes', subtitle: fmt.plural(items.length, 'item pedindo ação', 'itens pedindo ação') },
         h('ul.fin-attn', items.map((it) => h('li.fin-attn-item',
           h('span', { class: ['fin-attn-ic', 'tone-' + it.tone] }, icon(it.icon, 18)),
           h('div.grow', h('strong', it.title), it.sub && h('div.small.muted', it.sub)),
-          it.side, it.action))));
+          it.side, it.action))), repLinha);
     });
   }
 
   function kpisHome() {
-    return ui.live(['operacoes', 'titulos', 'lances'], () => {
+    return ui.live(['operacoes', 'titulos', 'lances', 'orgs', 'clock'], () => {
       const ops = myOps();
       const cap = r2(C.sum(ops, (o) => (['liquidada', 'recomprada'].includes(o.status) ? 0 : (o.saldoAberto !== undefined ? o.saldoAberto : o.face))));
       const comTaxa = ops.filter((o) => o.taxaFinal);
       const taxaMed = comTaxa.length ? C.sum(comTaxa, (o) => o.taxaFinal * o.face) / C.sum(comTaxa, (o) => o.face) : null;
-      const t7 = now() + 7 * 86400000;
-      const aReceber = r2(C.sum(ops, (o) => C.sum(titulos(o).filter((t) => ['cedido', 'vencido'].includes(t.status) && t.vencimento <= t7), (t) => t.valor)));
+      const av = E.met.aVencer7d(me()); // a vencer: nunca inclui título vencido (decisão 13 C)
+      const atr = E.met.emAtraso(me()); // em atraso: à parte, mesma fonte da lista "Vencimentos da semana" e do fluxo
       const total = pol().limiteTotal || 0;
       const exp = E.exposicaoFin(me());
       const uso = total > 0 ? Math.min(100, (exp / total) * 100) : 0;
-      return h('div.grid.g4',
+      return h('div.grid.g5',
         ui.kpi({ label: 'Capital alocado', icon: 'briefcase', display: fmt.brl(cap), hint: fmt.plural(ops.length, 'operação em carteira', 'operações em carteira'), onclick: () => C.router.go('/financiador/carteira') }),
         ui.kpi({ label: 'Taxa média bruta a.m.', icon: 'trending-up', display: taxaMed !== null ? fmt.taxa(taxaMed) : '—', hint: 'média ponderada pela face' }),
-        ui.kpi({ label: 'A receber em 7 dias', icon: 'calendar', display: fmt.brl(aReceber), hint: 'pagamentos previstos de sacados' }),
+        ui.kpi({ label: 'A vencer em 7 dias', icon: 'calendar', display: fmt.brl(av.valor), hint: `${fmt.plural(av.n, 'título', 'títulos')} de ${fmt.plural(av.nOps, 'operação', 'operações')} · de ${fmt.dateShort(av.de)} a ${fmt.dateShort(av.ate)}` }),
+        ui.kpi({ label: 'Em atraso', icon: 'triangle-alert', display: fmt.brl(atr.valor), tone: atr.n ? 'red' : null, hint: atr.n ? `${fmt.plural(atr.n, 'título', 'títulos')} de ${fmt.plural(atr.nOps, 'operação', 'operações')} · maior atraso ${fmt.plural(atr.maiorAtrasoDias, 'dia', 'dias')}` : 'nenhum título vencido sem pagamento' }),
         ui.kpi({ label: 'Limite disponível', icon: 'gauge', display: total ? fmt.brl(Math.max(0, total - exp)) : '—', hint: total ? `de ${fmt.brlCompact(total)} no total` : 'sem limite configurado' }));
     });
   }
@@ -192,33 +172,27 @@
       return ui.card({ class: 'card-ai', title: h('span', ui.ai('Agente de Crédito'), ' Oportunidades que cabem na sua política'), subtitle: 'A IA só aconselha: quem dá o lance é você, pelo motor',
         actions: [ui.btn('Ver Vitrine', { variant: 'ai', size: 'sm', icon: 'store', route: '/financiador/vitrine' })] },
         h('div.stack.tight', cands.map(({ op, p }) => {
-          const met = E.metricasOp(op, p.taxaSugerida);
+          const met = E.metricasOp(op, p.lidera ? p.melhorTaxa : p.taxaProposta != null ? p.taxaProposta : p.taxaParaLiderar != null ? p.taxaParaLiderar : p.taxaJusta);
           const sacs = sacOrgs(op);
           return h('div.fin-opp',
             h('div.grow',
               h('div.row', h('a.mono.strong', { href: '#/financiador/vitrine/' + op.id }, op.id), ui.badge('IA ' + p.score, 'violet'), policyChip(op)),
-              h('div.small.muted', `${fmt.brl(met.liquido)} líquidos de ${fmt.brl(met.face)} · ${met.prazoMedio}d · sugerida ${fmt.taxa(p.taxaSugerida)}`),
-              h('div.small.muted', 'Sacados: ' + sacs.map((s) => `${s.fantasia} (${s.rating})`).join(', '))),
-            ui.btn('Dar lance', Object.assign({ size: 'sm', variant: 'primary', route: '/financiador/vitrine/' + op.id }, canLance() ? {} : dis('lance'))));
+              p.lidera ? h('div.small', h('strong', `Você lidera a ${fmt.taxa(p.melhorTaxa)}`), h('span.muted', ` · ${fmt.brl(met.liquido)} líquidos de ${fmt.brl(met.face)} · ${met.prazoMedio}d`)) : h('div.small.muted', `${fmt.brl(met.liquido)} líquidos de ${fmt.brl(met.face)} · ${met.prazoMedio}d · preço justo ${fmt.taxa(p.taxaJusta)} · para liderar ${fmt.taxa(p.taxaParaLiderar)}${p.semProposta ? `. ${p.semProposta}` : ''}`),
+              h('div.small.muted', 'Sacados: ' + sacs.map((s) => `${s.fantasia} (${E.rating.notaPara(s.id, { perfil: 'financiador', finId: me() }).nota})`).join(', '))),
+            ui.btn('Dar lance', Object.assign({ size: 'sm', variant: 'primary', route: '/financiador/vitrine/' + op.id }, !canLance() ? dis('lance') : p.lidera ? { disabled: true, title: MSG_LIDERA } : {})));
         })));
     });
   }
 
   function cardVencSemana() {
-    return ui.live(['operacoes', 'titulos'], () => {
+    return ui.live(['operacoes', 'titulos', 'clock'], () => {
       const hoje = cal.startOfDay(now());
-      const linhas = [];
-      myOps().forEach((o) => {
-        titulos(o).filter((t) => ['cedido', 'vencido'].includes(t.status)).forEach((t) => {
-          const s = db.get('orgs', t.sacadoId) || {};
-          linhas.push({ ts: t.vencimento, atraso: t.vencimento < hoje, sacado: s.fantasia || '?', valor: t.valor, opId: o.id });
-        });
-      });
-      const rel = linhas.filter((l) => l.ts <= hoje + 7 * 86400000);
-      if (!rel.length) return ui.card({ title: 'Vencimentos da semana', subtitle: 'próximos 7 dias' }, ui.empty({ icon: 'calendar', title: 'Sem vencimentos previstos', text: 'Títulos cedidos a vencer aparecem aqui por dia.' }));
-      const atr = rel.filter((l) => l.atraso);
+      const av = E.met.aVencer7d(me()), atrM = E.met.emAtraso(me()); // as mesmas funções do KPI da home
+      const lin = (x) => ({ ts: x.t.vencimento, sacado: (db.get('orgs', x.t.sacadoId) || {}).fantasia || '?', valor: x.aberto, opId: x.op.id });
+      const atr = atrM.itens.map(lin), rel = av.itens.map(lin);
+      if (!rel.length && !atr.length) return ui.card({ title: 'Vencimentos da semana', subtitle: 'próximos 7 dias' }, ui.empty({ icon: 'calendar', title: 'Sem vencimentos previstos', text: 'Títulos cedidos a vencer aparecem aqui por dia.' }));
       const dias = Array.from({ length: 7 }, (_, i) => hoje + i * 86400000);
-      const grupos = dias.map((d0) => ({ d0, ls: rel.filter((l) => !l.atraso && cal.startOfDay(l.ts) === d0) })).filter((g) => g.ls.length);
+      const grupos = dias.map((d0) => ({ d0, ls: rel.filter((l) => cal.startOfDay(l.ts) === d0) })).filter((g) => g.ls.length);
       const atrNode = atr.length ? h('li.fin-week-item.fin-late',
         h('div.fin-week-dia', h('strong', 'Em atraso'), h('small', fmt.plural(atr.length, 'título', 'títulos'))),
         h('div.grow', atr.slice(0, 3).map((l) => h('div.small', `${l.sacado} · `, h('span.mono', l.opId)))),
@@ -227,19 +201,17 @@
         h('div.fin-week-dia', h('strong', fmt.dateShort(g.d0)), h('small', fmt.weekday(g.d0))),
         h('div.grow', g.ls.slice(0, 3).map((l) => h('div.small', `${l.sacado} · `, h('span.mono', l.opId)))),
         h('strong.num', fmt.brl(C.sum(g.ls, (l) => l.valor)))));
-      return ui.card({ title: 'Vencimentos da semana', subtitle: 'títulos cedidos por dia de vencimento' },
+      return ui.card({ title: 'Vencimentos da semana', subtitle: 'títulos cedidos por dia de vencimento do título; o atraso fica à parte' },
         h('ul.fin-week', atrNode, diaNodes));
     });
   }
 
   function cardFluxo() {
-    const semanas = Array.from({ length: 8 }, (_, i) => now() + i * 7 * 86400000);
-    const dados = semanas.map((s0) => {
-      const s1 = s0 + 7 * 86400000;
-      return r2(C.sum(myOps(), (o) => C.sum(titulos(o).filter((t) => ['cedido', 'vencido'].includes(t.status) && t.vencimento >= (s0 === semanas[0] ? now() - 86400000 : s0) && t.vencimento < s1), (t) => t.valor)));
+    return ui.live(['operacoes', 'titulos', 'clock'], () => {
+      const f = E.met.fluxoFin(me(), 8); // a 1ª semana é exatamente o "a vencer em 7 dias"; o atraso é a 1ª barra
+      return ui.card({ title: 'Fluxo de caixa esperado', subtitle: 'títulos cedidos por semana de vencimento, com o atraso à parte' },
+        ui.chart.bars({ categories: ['em atraso', ...f.semanas.map((w) => fmt.dateShort(w.ini))], series: [{ name: 'A receber', tone: 'teal', data: [f.atraso.valor, ...f.semanas.map((w) => w.valor)] }], format: (v) => fmt.brlCompact(v), height: 200 }));
     });
-    return ui.card({ title: 'Fluxo de caixa esperado', subtitle: 'títulos cedidos por semana de vencimento' },
-      ui.chart.bars({ categories: semanas.map((s) => fmt.dateShort(s)), series: [{ name: 'A receber', tone: 'teal', data: dados }], format: (v) => fmt.brlCompact(v), height: 200 }));
   }
 
   function cardConcentracao() {
@@ -257,7 +229,8 @@
     });
   }
 
-  function cardMercado() {
+  function cardMercado() { return ui.live(['operacoes', 'clock'], mercadoBody); }
+  function mercadoBody() {
     const fechadas = db.all('operacoes').filter((o) => o.taxaFinal).sort((a, b) => (a.aceitaEm || 0) - (b.aceitaEm || 0));
     const porProg = C.groupBy(fechadas, (o) => o.produto);
     const rows = Object.keys(porProg).map((p) => {
@@ -272,7 +245,8 @@
     const org = ctx.org || myOrg();
     const user = ctx.user || session.user();
     return h('div.stack',
-      ui.pageHeader({ eyebrow: `${org.fantasia || org.nome} · Financiador`, title: `${saudacao()}, ${firstName(user && user.nome)}`, subtitle: `${fmt.dateLong(now())} · ${fmt.time(now())}. Ofertas firmes por ${db.cfg().firmezaHoras}h, o mercado responde em segundos.`, actions: [ui.btn('Vitrine', { variant: 'primary', icon: 'store', route: '/financiador/vitrine' }), ui.btn('Meus lances', { icon: 'gavel', route: '/financiador/lances' })] }),
+      /* saudação e data acompanham o relógio simulado (saltos de relógio emitem 'clock') */
+      ui.live(['clock', 'config'], () => ui.pageHeader({ eyebrow: `${org.fantasia || org.nome} · Financiador`, title: `${saudacao()}, ${firstName(user && user.nome)}`, subtitle: `${fmt.dateLong(now())} · ${fmt.time(now())}. Ofertas firmes por ${db.cfg().firmezaHoras}h, o mercado responde em segundos.`, actions: [ui.btn('Vitrine', { variant: 'primary', icon: 'store', route: '/financiador/vitrine' }), ui.btn('Meus lances', { icon: 'gavel', route: '/financiador/lances' })] })),
       cardPendentes(),
       kpisHome(),
       h('div.grid.g-2-1', cardOportunidades(), cardVencSemana()),
@@ -290,7 +264,7 @@
       if (st.prazoMax != null && met.prazoMedio > st.prazoMax) return false;
       if (st.valorMin != null && met.face < st.valorMin) return false;
       if (st.valorMax != null && met.face > st.valorMax) return false;
-      if (st.ratings.length && !sacOrgs(o).some((s) => st.ratings.includes(s.rating))) return false;
+      if (st.ratings.length && !sacOrgs(o).some((s) => st.ratings.includes(E.rating.notaPara(s.id, { perfil: 'financiador', finId: me() }).nota))) return false;
       if (st.regresso === 'com' && !o.regresso) return false;
       if (st.regresso === 'sem' && o.regresso) return false;
       if (st.soPolitica && !E.checarPolitica(me(), o, null).ok) return false;
@@ -325,7 +299,7 @@
       h('div.fin-card-nums', h('div', h('div.fin-num.num', fmt.brl(met.face, { round: true })), h('small', 'face')),
         h('div', h('div.fin-num.num', met.prazoMedio + 'd'), h('small', 'prazo médio')),
         h('div', h('div.fin-num.num', m ? fmt.taxa(m.taxaAm) : '—'), h('small', m ? `melhor (${anonLabel(op, m.finId, map)})` : 'sem ofertas'))),
-      h('div.small', 'Sacados: ', sacs.map((s) => `${s.fantasia} `).join(''), h('span.fin-ratings', sacs.map((s) => F.ratingBadge(s.rating || 'D')))),
+      h('div.small', 'Sacados: ', sacs.map((s) => `${s.fantasia} `).join(''), h('span.fin-ratings', sacs.map((s) => F.ratingBadge(s, { perfil: 'financiador', finId: me() })))),
       h('div.row.between', h('div.row', policyChip(op), ui.badge('IA ' + score, 'violet', { title: 'Pontuação do Agente de Crédito (0 a 100)' })),
         h('div.row', (m && !mine && canLance()) ? ui.btn('Cobrir', { size: 'sm', onclick: (e) => { stop(e); cobrirFlow(op); } }) : null,
           ui.btn('Ver', { size: 'sm', variant: 'primary', onclick: (e) => { stop(e); go(); } }))));
@@ -392,69 +366,66 @@
     ]);
   }
 
-  function painelLance(op, parecer) {
-    const wrap = h('div.fin-bid');
+  /** Mesmo texto do toast "Nada a cobrir": usado nos botões desabilitados quando o fundo já lidera. */
+  const MSG_LIDERA = 'Nada a cobrir: você já lidera esta operação.';
+  /** Teto da barra de taxa enquanto não há ofertas (só interface; o passo e o piso vêm de E.passoLance e da política). */
+  const TAXA_ABERTURA_MAX = 2.50;
+
+  /** Formulário de lance reativo a `lances` e `operacoes`: reaplica máximo, valor e barra quando o melhor lance muda ou o fundo dá lance (FI-17); líder não cobre nem dá lance (FI-18). */
+  function painelLance(op) {
     if (!canLance()) {
+      const p = E.ia.parecer(op, me());
       const lc = ui.card({ title: 'Dar lance' },
-        ui.callout({ tone: 'info', title: 'Perfil de leitura', text: 'Seu perfil (' + (session.user() || {}).perfil + ') não pode ofertar. Os valores abaixo são simulados com a taxa sugerida.' }),
-        h('div.sp-3'), calcNodes(op, parecer.taxaSugerida));
+        ui.callout({ tone: 'info', title: 'Perfil de leitura', text: 'Seu perfil (' + (session.user() || {}).perfil + ') não pode ofertar. Os valores abaixo são simulados com a taxa ' + (p.taxaParaLiderar != null ? 'para liderar.' : 'justa do agente.') }),
+        h('div.sp-3'), calcNodes(op, p.taxaParaLiderar != null ? p.taxaParaLiderar : p.taxaJusta));
       lc._setTaxa = () => {};
       return lc;
     }
-    const m0 = E.melhorLance(op.id);
-    const minT = 1.20;
-    const max0 = m0 ? r2(m0.taxaAm - passo()) : 2.50;
-    const maxT = Math.max(minT, max0);
-    let taxa = m0 ? maxT : r2(Math.min(Math.max(parecer.taxaSugerida, minT), maxT));
-
-    const bestLine = h('div.small');
-    const minLine = h('div.small.muted');
-    const drawHead = () => {
-      const m = E.melhorLance(op.id);
-      C.clear(bestLine);
-      bestLine.append(m ? h('span', 'Melhor agora: ', h('strong.num', fmt.taxa(m.taxaAm)), ` (${anonLabel(op, m.finId)})`) : h('span.muted', 'Sem ofertas: sua oferta abre o leilão'));
+    const st = { taxa: null, bestId: undefined };
+    const estado = () => {
+      const o = db.get('operacoes', op.id) || op;
+      const m = E.melhorLance(op.id); const lider = !!m && m.finId === me();
+      const mx = m ? r2(m.taxaAm - passo()) : TAXA_ABERTURA_MAX; const minT = pol().taxaMinima || 1.2;
+      return { o, m, lider, mx, minT, semEspaco: !lider && mx < minT - 1e-9, clamp: (v) => r2(Math.min(mx, Math.max(minT, v))) };
+    };
+    const host = ui.live(['lances', 'operacoes', 'fin-lance-ui'], () => {
+      const s = estado();
+      if (s.o.status !== 'aberta') return ui.callout({ tone: 'warn', title: 'Leilão encerrado', text: 'Esta operação não aceita mais ofertas. Veja o desfecho abaixo.' });
+      const bestId = s.m ? s.m.id : null;
+      if (st.taxa === null || st.bestId !== bestId) st.taxa = s.m ? s.mx : s.clamp(E.ia.parecer(s.o, me()).taxaJusta); // a melhor oferta mudou: o formulário recomeça no novo máximo aceito
+      st.bestId = bestId;
+      const firme = db.cfg().firmezaHoras;
+      const bestLine = h('div.small', s.m ? h('span', 'Melhor agora: ', h('strong.num', fmt.taxa(s.m.taxaAm)), ` (${anonLabel(s.o, s.m.finId)})`) : h('span.muted', 'Sem ofertas: sua oferta abre o leilão'));
       const mine = E.lancesDaOp(op.id).filter((l) => l.finId === me() && ['ativo', 'superado'].includes(l.status)).sort((a, b) => a.taxaAm - b.taxaAm)[0];
       if (mine) bestLine.append(h('span.small.muted', ` · sua última: ${fmt.taxa(mine.taxaAm)}`));
-      const mx = m ? r2(m.taxaAm - passo()) : null;
-      C.clear(minLine);
-      minLine.append(mx ? `Próxima oferta máxima aceita: ${fmt.taxa(mx)} (passo ${fmt.taxa(passo())})` : 'Sem teto de concorrência: vale qualquer taxa acima de zero');
-    };
-    drawHead();
-
-    const calcEl = h('div.fin-calc');
-    const recalc = (t) => C.mount(calcEl, calcNodes(op, t));
-    const num = ui.numeric({ value: taxa, suffix: '% a.m.', decimals: 2, min: minT, max: maxT, aria: 'Taxa da oferta em % ao mês' });
-    const sli = ui.slider({ value: taxa, min: minT, max: maxT, step: 0.01, format: (v) => fmt.taxa(v), aria: 'Taxa da oferta' });
-    num.addEventListener('change', () => { if (num.value != null) { sli.value = Math.min(maxT, Math.max(minT, num.value)); recalc(sli.value); } });
-    sli.addEventListener('change', () => { num.value = sli.value; recalc(sli.value); });
-    recalc(taxa);
-    const field = ui.field({ label: 'Sua taxa', hint: `Entre ${fmt.taxa(minT)} e ${fmt.taxa(maxT)}; quanto menor, maior a chance de levar.` }, num);
-
-    const btnDar = ui.btn('Dar lance', { variant: 'primary', icon: 'gavel', onclick: () => attemptBid(op, num.value, field, wrap, drawHead, recalc) });
-    const fechado = h('div.fin-closed', { hidden: true });
-    const mNow = () => E.melhorLance(op.id);
-    const btnCobrir = ui.btn('Cobrir', { icon: 'zap', onclick: () => {
-      const m = mNow();
-      if (!m || m.finId === me()) { ui.toast('Nada a cobrir', { type: 'info' }); return; }
-      num.value = r2(m.taxaAm - passo()); sli.value = num.value; field.setError(''); recalc(num.value);
-      attemptBid(op, num.value, field, wrap, drawHead, recalc);
-    } });
-    const autoBox = h('div.small.muted', 'Oferta firme por 3h após o registro. ', ui.link('Lance automático até um piso', '/financiador/politica'));
-    wrap.append(bestLine, minLine, field, sli, calcEl,
-      h('div.row', btnDar, btnCobrir),
-      autoBox, fechado);
-    wrap._lock = () => {
-      num.input.disabled = true; btnDar.disabled = true; btnCobrir.disabled = true;
-      field.setError(''); fechado.hidden = false;
-      C.mount(fechado, ui.callout({ tone: 'warn', title: 'Leilão encerrado', text: 'Esta operação não aceita mais ofertas. Veja o desfecho abaixo.' }));
-    };
-    const card = ui.card({ title: 'Dar lance', subtitle: 'leilão reverso, firme por 3h' }, wrap);
-    card._setTaxa = (v) => { const c = r2(Math.min(maxT, Math.max(minT, v))); num.value = c; sli.value = c; field.setError(''); recalc(c); };
+      const minLine = h('div.small.muted', s.m ? `Próxima oferta máxima aceita: ${fmt.taxa(s.mx)} (passo ${fmt.taxa(passo())})` : 'Sem teto de concorrência: vale qualquer taxa acima de zero');
+      const autoBox = h('div.small.muted', `Oferta firme por ${firme}h após o registro. `, ui.link('Lance automático até um piso', '/financiador/politica'));
+      if (s.lider || s.semEspaco) {
+        const motivo = s.lider ? MSG_LIDERA : `Para liderar seria preciso ${fmt.taxa(s.mx)}, abaixo do seu piso de ${fmt.taxa(s.minT)}: a sua política não permite cobrir.`;
+        return h('div.stack.tight', bestLine, minLine,
+          ui.callout({ tone: s.lider ? 'success' : 'warn', title: s.lider ? `Você lidera a ${fmt.taxa(s.m.taxaAm)}` : 'Sem espaço para cobrir dentro da política', text: s.lider ? 'Nada a cobrir. Se outro fundo cobrir, o formulário volta com o novo máximo aceito.' : motivo }),
+          h('div.row', ui.btn('Dar lance', { variant: 'primary', icon: 'gavel', disabled: true, title: motivo }), ui.btn('Cobrir', { icon: 'zap', disabled: true, title: motivo })), autoBox);
+      }
+      st.taxa = s.clamp(st.taxa);
+      const calcEl = h('div.fin-calc');
+      const recalc = (t) => C.mount(calcEl, calcNodes(s.o, t));
+      const num = ui.numeric({ value: st.taxa, suffix: '% a.m.', decimals: 2, min: s.minT, max: s.mx, aria: 'Taxa da oferta em % ao mês' });
+      const sli = s.mx - s.minT >= 0.01 ? ui.slider({ value: st.taxa, min: s.minT, max: s.mx, step: 0.01, format: (v) => fmt.taxa(v), aria: 'Taxa da oferta' }) : null;
+      num.addEventListener('change', () => { if (num.value != null) { st.taxa = s.clamp(num.value); if (sli) sli.value = st.taxa; recalc(st.taxa); } });
+      if (sli) sli.addEventListener('change', () => { st.taxa = sli.value; num.value = st.taxa; recalc(st.taxa); });
+      recalc(st.taxa);
+      const field = ui.field({ label: 'Sua taxa', hint: `Entre ${fmt.taxa(s.minT)} e ${fmt.taxa(s.mx)}; quanto menor, maior a chance de levar.` }, num);
+      const btnDar = ui.btn('Dar lance', { variant: 'primary', icon: 'gavel', onclick: () => attemptBid(s.o, num.value, field, host) });
+      const btnCobrir = ui.btn('Cobrir', Object.assign({ icon: 'zap' }, s.m ? { onclick: () => { st.taxa = s.mx; num.value = s.mx; if (sli) sli.value = s.mx; field.setError(''); recalc(s.mx); attemptBid(s.o, s.mx, field, host); } } : { disabled: true, title: 'Nada a cobrir: ainda não há ofertas.' }));
+      return h('div.stack.tight', bestLine, minLine, field, sli, calcEl, h('div.row', btnDar, btnCobrir), autoBox);
+    }, { class: 'fin-bid' });
+    const card = ui.card({ title: 'Dar lance', subtitle: `leilão reverso, firme por ${db.cfg().firmezaHoras}h` }, host);
+    card._setTaxa = (v) => { const s = estado(); if (s.lider || s.semEspaco) return; st.taxa = s.clamp(v); C.store.emit('fin-lance-ui'); };
     return card;
   }
 
-  function attemptBid(op, taxa, field, wrap, drawHead, recalc) {
-    if (taxa == null || !(taxa > 0)) { field.setError('Informe uma taxa maior que zero.'); shake(wrap); return; }
+  function attemptBid(op, taxa, field, host) {
+    if (taxa == null || !(taxa > 0)) { field.setError('Informe uma taxa maior que zero.'); shake(host); return; }
     const met = E.metricasOp(op, r2(taxa));
     ui.confirm({
       title: `Ofertar ${fmt.taxa(r2(taxa))} em ${op.id}`, icon: 'gavel', confirmLabel: 'Confirmar oferta',
@@ -463,11 +434,8 @@
     }).then((okc) => {
       if (!okc) return;
       const r = E.darLance(op.id, me(), r2(taxa), { userId: myUserId() });
-      if (!r.ok) { field.setError(r.erro); shake(wrap); return; }
+      if (!r.ok) { field.setError(r.erro); shake(host); ui.toast('Não foi possível ofertar', { type: 'error', text: r.erro }); return; }
       field.setError('');
-      drawHead();
-      const mx = minNext(op);
-      if (mx) recalc(mx);
       ui.toast(r.aceiteAutomatico ? 'Oferta aceita na hora' : 'Oferta registrada', { type: 'success', text: r.aceiteAutomatico ? `Teto do cedente atingido com ${fmt.taxa(r2(taxa))}.` : `Você lidera ${op.id} com ${fmt.taxa(r2(taxa))}.` });
     });
   }
@@ -509,18 +477,24 @@
     });
   }
 
-  function parecerCard(op, parecer, onUsar) {
-    const p = parecer;
-    const scoreTone = p.score >= 70 ? 'green' : p.score >= 45 ? 'amber' : 'red';
-    return ui.card({ class: 'card-ai', title: 'Parecer do Agente de Crédito', actions: ui.ai('IA'), subtitle: `Confiança ${fmt.pct(p.confianca * 100, 0)}. Só aconselha: quem dá o lance é o motor ou você.` },
-      h('div.stack.tight',
-        h('div.fin-score', h('div.fin-score-n.num', h('strong', p.score), h('small', '/100')), h('div.grow', h('div.fin-meter', { role: 'progressbar', 'aria-valuenow': p.score, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Pontuação de crédito' }, h('i', { class: 'tone-' + scoreTone, style: `width:${p.score}%` })))),
-        ui.kv([['Taxa sugerida', h('strong', fmt.taxa(p.taxaSugerida))], ['Para liderar agora', p.cobreMelhor ? h('strong', fmt.taxa(p.cobreMelhor)) : 'Sem ofertas concorrentes'], ['Pior rating dos sacados', p.pior]]),
-        ui.btn('Usar taxa sugerida', { variant: 'ai', size: 'sm', icon: 'sparkles', block: true, onclick: onUsar }),
-        h('div.fin-checks',
-          (p.politica.aprovados || []).slice(0, 4).map((a) => h('div.fin-check.ok', icon('circle-check', 14), h('span.small', a))),
-          (p.politica.motivos || []).map((m) => h('div.fin-check.no', icon('circle-alert', 14), h('span.small', m)))),
-        ui.callout({ tone: 'ai', title: 'A IA nunca opera', text: 'O agente propõe a taxa e confere a política. Lance, aceite e pagamento passam pelo motor, com a sua confirmação.' })));
+  /** Parecer do agente: mesma função E.ia.parecer das outras telas; mostra o preço justo e a taxa para liderar, ou "você lidera" sem proposta. Reativo ao leilão. */
+  function parecerCard(op, onUsar) {
+    return ui.live(['operacoes', 'lances', 'orgs'], () => {
+      const p = E.ia.parecer(db.get('operacoes', op.id) || op, me());
+      const scoreTone = p.score >= 70 ? 'green' : p.score >= 45 ? 'amber' : 'red';
+      return ui.card({ class: 'card-ai', title: 'Parecer do Agente de Crédito', actions: ui.ai('IA'), subtitle: `Confiança ${fmt.pct(p.confianca * 100, 0)}. Só aconselha: quem dá o lance é o motor ou você.` },
+        h('div.stack.tight',
+          h('div.fin-score', h('div.fin-score-n.num', h('strong', p.score), h('small', '/100')), h('div.grow', h('div.fin-meter', { role: 'progressbar', 'aria-valuenow': p.score, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Pontuação de crédito' }, h('i', { class: 'tone-' + scoreTone, style: `width:${p.score}%` })))),
+          p.lidera ? ui.callout({ tone: 'success', title: `Você lidera a ${fmt.taxa(p.melhorTaxa)}`, text: 'Sem proposta: nada a cobrir. Se outro fundo cobrir, a proposta volta aqui.' }) : null,
+          ui.kv([['Preço justo (risco e prazo)', h('strong', fmt.taxa(p.taxaJusta))], ['Para liderar agora', p.lidera ? 'Você já lidera' : h('strong', fmt.taxa(p.taxaParaLiderar))], ['Pior rating dos sacados', p.pior]]),
+          !p.lidera && p.semProposta ? ui.callout({ tone: 'warn', text: p.semProposta }) : null,
+          p.propostaExecutavel && p.abaixoDoJusto ? h('div.small.muted', `Para liderar, a taxa fica abaixo do preço justo (${fmt.taxa(p.taxaJusta)}): o retorno é menor que o que o agente considera adequado.`) : null,
+          ui.btn('Usar taxa para liderar', { variant: 'ai', size: 'sm', icon: 'sparkles', block: true, disabled: !p.propostaExecutavel, title: p.propostaExecutavel ? '' : (p.semProposta || ''), onclick: onUsar }),
+          h('div.fin-checks',
+            (p.politica.aprovados || []).slice(0, 4).map((a) => h('div.fin-check.ok', icon('circle-check', 14), h('span.small', a))),
+            (p.politica.motivos || []).map((m) => h('div.fin-check.no', icon('circle-alert', 14), h('span.small', m)))),
+          ui.callout({ tone: 'ai', title: 'A IA nunca opera', text: 'O agente propõe a taxa e confere a política. Lance, aceite e pagamento passam pelo motor, com a sua confirmação.' })));
+    });
   }
 
   function ladoDetalhe(op) {
@@ -533,7 +507,7 @@
         h('div', { style: 'text-align:right' }, h('div.num', fmt.brl(t.valor)), ui.status('titulo', t.status),
           aceite && aceite !== 'silencioso' ? h('div.small.muted', aceite === 'aceito' ? 'aceite do sacado' : aceite) : null,
           t.lastro && !t.lastro.comprovante ? h('div.small.muted', 'sem comprovante') : null),
-        F.ratingBadge(s.rating || 'D'));
+        s.id ? F.ratingBadge(s, { perfil: 'financiador', finId: me() }) : null);
     })));
     const sacCard = ui.live(['operacoes', 'titulos'], () => {
       const o = db.get('operacoes', op.id) || op;
@@ -591,37 +565,32 @@
     const op = op0;
     const head = ui.pageHeader({ back, eyebrow: `${op.canal === 'vitrine' ? 'Vitrine' : 'Balcão'} · ${prodName(op.produto)}`, title: op.id,
       subtitle: `${fmt.brl(op.face)} · ${(op.tituloIds || []).length} títulos · prazo médio ${op.prazoMedio || '—'} dias`,
-      actions: [o_regresso(op), ui.status('operacao', op.status), C.comUI.btnConversar({ kind: 'operacao', id: op.id }, { rotulo: 'Operação ' + op.id })] });
+      actions: [o_regresso(op), C.opStatus(op, 'financiador'), C.comUI.btnConversar({ kind: 'operacao', id: op.id }, { rotulo: 'Operação ' + op.id })] });
     const linhaTempo = op.status === 'aberta' ? h('div.row.between', ui.countdown(op.validadeAte, { prefix: 'encerra em', endLabel: 'leilão encerrado' }), h('span.small.muted', `publicada ${fmt.rel(op.publicadaEm || op.criadaEm)}`)) : null;
 
     if (op.status !== 'aberta') {
-      return h('div.stack', head, desfechoCard(op),
+      return h('div.stack', head, desfechoCard(op), ...C.ext.cards('oportunidade.financiador', op),
         h('div', { class: 'detail-grid' }, rankingVivo(op), ladoDetalhe(op)));
     }
 
-    const parecer = E.ia.parecer(op, me());
     const main = h('div.stack');
-    const bidCard = painelLance(op, parecer);
+    const bidCard = painelLance(op);
     main.append(bidCard, rankingVivo(op), C.comUI.esclarecimentosCard(op.id));
-    // "Usar taxa sugerida" preenche o campo e recalcula; o humano confirma com Dar lance.
-    const usarSugerida = () => {
-      const v = r2(Math.min(2.50, Math.max(1.20, parecer.taxaSugerida)));
-      if (bidCard._setTaxa) bidCard._setTaxa(v);
-      ui.toast('Taxa sugerida aplicada', { type: 'info', text: `Confira a simulação e clique em Dar lance para ofertar ${fmt.taxa(v)}.` });
+    // "Usar taxa para liderar" preenche o campo e recalcula; o humano confirma com Dar lance. A taxa vem do mesmo parecer que o cartão mostra.
+    const usarLiderar = () => {
+      const p = E.ia.parecer(db.get('operacoes', op.id) || op, me());
+      if (!p.propostaExecutavel) { ui.toast('Sem taxa para liderar', { type: 'info', text: p.semProposta || 'Não há taxa executável agora.' }); return; }
+      if (bidCard._setTaxa) bidCard._setTaxa(p.taxaParaLiderar);
+      ui.toast('Taxa para liderar aplicada', { type: 'info', text: `Confira a simulação e clique em Dar lance para ofertar ${fmt.taxa(p.taxaParaLiderar)}.` });
     };
-    const lat = h('div.stack', parecerCard(op, parecer, usarSugerida), ladoDetalhe(op));
-    if (canLance()) {
-      const lock = () => { const o = db.get('operacoes', op.id); const w = bidCard.querySelector('.fin-bid'); if (o && o.status !== 'aberta' && w && w._lock) w._lock(); };
-      const off = C.store.on(['operacoes'], lock);
-      ctx.onCleanup(off);
-    }
-    return h('div.stack', head, linhaTempo, h('div', { class: 'detail-grid' }, main, lat));
+    const lat = h('div.stack', parecerCard(op, usarLiderar), ladoDetalhe(op));
+    return h('div.stack', head, linhaTempo, ...C.ext.cards('oportunidade.financiador', op), h('div', { class: 'detail-grid' }, main, lat));
   }
 
   /* ============================ /financiador/balcao ============================ */
   function renderBalcao() {
     const mine = meuBalcao();
-    const abertas = mine.filter((o) => o.status === 'aberta');
+    const abertas = mine.filter((o) => o.status === 'aberta' && E.opOfertavel(o));
     const hist = mine.filter((o) => o.status !== 'aberta');
     const explica = ui.card({ title: 'Como funciona o Balcão', subtitle: 'bilateral, sem concorrência' },
       h('div.fin-how',
@@ -629,7 +598,7 @@
         h('div.fin-how-item', icon('zap', 18), h('div', h('strong', 'Aceite imediato'), h('div.small.muted', 'O cedente pode aceitar a qualquer momento, sem esperar o prazo.'))),
         h('div.fin-how-item', icon('timer', 18), h('div', h('strong', 'Oferta firme por 3h'), h('div.small.muted', 'Depois de ofertar, a taxa vale por 3h. A retirada só libera após esse prazo.')))));
     const fila = ui.live(['operacoes', 'lances'], () => {
-      const ab = meuBalcao().filter((o) => o.status === 'aberta');
+      const ab = meuBalcao().filter((o) => o.status === 'aberta' && E.opOfertavel(o));
       if (!ab.length) return ui.empty({ icon: 'handshake', title: 'Nenhuma oferta aguardada', text: 'Quando um cedente endereçar uma operação do Balcão a você, ela aparece aqui com o nome dele.' });
       return h('div.grid.g2', ab.map((o) => {
         const m = E.melhorLance(o.id);
@@ -649,7 +618,7 @@
           { key: 'ced', label: 'Cedente', render: (o) => h('span.small', finName(o.cedenteId)) },
           { key: 'face', label: 'Face', align: 'right', render: (o) => h('span.num', fmt.brl(o.face, { round: true })) },
           { key: 'taxa', label: 'Taxa', align: 'right', mobile: 'hide', render: (o) => h('span.num', o.taxaFinal ? fmt.taxa(o.taxaFinal) : '—') },
-          { key: 'st', label: 'Desfecho', render: (o) => ui.status('operacao', o.status) },
+          { key: 'st', label: 'Desfecho', render: (o) => C.opStatus(o, 'financiador') },
         ] })) : null;
     return h('div.stack',
       ui.pageHeader({ title: 'Balcão', subtitle: `${abertas.length} ${abertas.length === 1 ? 'operação aguarda' : 'operações aguardam'} a sua oferta, com o cedente identificado.`, actions: [ui.btn('Vitrine', { icon: 'store', route: '/financiador/vitrine' })] }),
@@ -657,7 +626,10 @@
   }
 
   /* ============================ /financiador/lances ============================ */
+  /** Lance anterior do próprio vencedor (superado pelo lance que ganhou a operação) não é derrota: não entra nas abas nem na taxa de vitória (FI-14). */
+  function lanceDoVencedor(l) { const o = db.get('operacoes', l.opId); return !!o && !!o.financiadorId && o.financiadorId === l.finId && !!o.lanceVencedorId && o.lanceVencedorId !== l.id; }
   function grupoLance(l) {
+    if (lanceDoVencedor(l)) return null;
     if (['ativo', 'superado'].includes(l.status)) { const o = db.get('operacoes', l.opId); return o && o.status === 'aberta' ? 'ativos' : 'perdidos'; }
     if (l.status === 'vencedor') return 'ganhos';
     if (l.status === 'retirado') return 'retirados';
@@ -677,14 +649,16 @@
     const resumo = ui.live(['operacoes', 'lances'], () => {
       const all = meus();
       const d30 = now() - 30 * 86400000;
-      const dec30 = all.filter((l) => ['vencedor', 'perdido', 'encerrado'].includes(l.status) && l.criadoEm >= d30);
-      const gan30 = dec30.filter((l) => l.status === 'vencedor');
+      // taxa de vitória por operação decidida (várias ofertas do mesmo fundo na mesma operação contam uma vez; as anteriores do vencedor não contam)
+      const decididas = Object.values(C.groupBy(all.filter((l) => ['vencedor', 'perdido', 'encerrado'].includes(l.status) && !lanceDoVencedor(l)), (l) => l.opId)).map((ls) => ({ ganhou: ls.some((l) => l.status === 'vencedor'), quando: Math.max(...ls.map((l) => l.criadoEm)), prog: (db.get('operacoes', ls[0].opId) || {}).produto || '?' }));
+      const dec30 = decididas.filter((x) => x.quando >= d30);
+      const gan30 = dec30.filter((x) => x.ganhou);
       const ganhos = all.filter((l) => l.status === 'vencedor');
       const taxaMed = ganhos.length ? C.sum(ganhos, (l) => l.taxaAm) / ganhos.length : null;
       const vol = r2(C.sum(ganhos, (l) => (db.get('operacoes', l.opId) || {}).face || 0));
-      const porProg = C.groupBy(all.filter((l) => ['vencedor', 'perdido', 'encerrado'].includes(l.status)), (l) => (db.get('operacoes', l.opId) || {}).produto || '?');
+      const porProg = C.groupBy(decididas, (x) => x.prog);
       const wr = Object.keys(porProg).map((p) => {
-        const g = porProg[p].filter((l) => l.status === 'vencedor').length;
+        const g = porProg[p].filter((x) => x.ganhou).length;
         return { label: prodName(p), value: g, tone: g ? 'teal' : 'neutral', hint: `${g} de ${porProg[p].length} decididos` };
       });
       return h('div.stack',

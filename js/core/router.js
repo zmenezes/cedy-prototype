@@ -54,6 +54,7 @@
     const my = ++navId;
     cleanups.forEach((f) => { try { f(); } catch (e) { console.error(e); } }); cleanups = [];
     if (C.ui && C.ui.closeAll) C.ui.closeAll();
+    if (C.ui && C.ui.clearToasts) C.ui.clearToasts();
     const ctx = ctxFor(def, m.params, query, path);
     let node;
     try {

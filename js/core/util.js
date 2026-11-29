@@ -94,6 +94,8 @@
   }
   function spTs(y, m, d, h = 0, mi = 0, s = 0) { return Date.UTC(y, m - 1, d, h + 3, mi, s); }
 
+  /** Lê um parâmetro de E.par; se a chave ainda não foi registrada, devolve o padrão documentado (fallback seguro). */
+  C.parOr = (id, fallback, ctx) => { const E = C.engine; return E && E.par && E.par.defs && E.par.defs[id] ? E.par.get(id, ctx) : fallback; };
   const fmt = {
     brl: (n, o = {}) => (n === null || n === undefined || isNaN(n) ? '—' : o.round ? nfBRL0.format(n) : nfBRL.format(n)),
     brlCompact: (n) => (n >= 1e6 ? 'R$ ' + (n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' mi' : n >= 1e4 ? 'R$ ' + (n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : nfBRL.format(n)),
@@ -111,13 +113,18 @@
     monthLong: (comp) => { const [y, m] = comp.split('-').map(Number); return `${MES_LONGO[m - 1]} de ${y}`; },
     weekday: (ts) => DIA_SEM[sp(ts).wd],
     /** tempo relativo à hora de simulação */
-    rel: (ts, now = C.clock.now()) => {
+    rel: (ts, now = C.clock.now(), o) => {
       const diff = ts - now, a = Math.abs(diff), fut = diff > 0;
       const s = Math.round(a / 1000), m = Math.round(a / 60000), hh = Math.round(a / 3600000), d = Math.round(a / 86400000);
       let txt;
       if (s < 45) txt = 'agora'; else if (m < 60) txt = `${m} min`; else if (hh < 24) txt = `${hh} h`; else if (d < 45) txt = `${d} ${d === 1 ? 'dia' : 'dias'}`; else txt = `${Math.round(d / 30)} meses`;
-      return txt === 'agora' ? 'agora' : fut ? 'em ' + txt : 'há ' + txt;
+      if (txt === 'agora') return 'agora';
+      /* acima de 45 dias o "meses" é impreciso (e a demonstração salta o relógio): mostra a data absoluta junto. { abs: false } desliga, para quem já exibe a data ao lado. */
+      const sufixo = d >= 45 && !(o && o.abs === false) ? ` (${fmt.date(ts)})` : '';
+      return (fut ? 'em ' : 'há ') + txt + sufixo;
     },
+    /** como rel, sem a data absoluta (para quem já mostra a data ao lado) */
+    relSimples: (ts, now = C.clock.now()) => fmt.rel(ts, now, { abs: false }),
     /** duração em ms => "2h 14min" | "35min" | "48s" */
     dur: (ms) => {
       const neg = ms < 0; ms = Math.abs(ms);
@@ -183,7 +190,8 @@
     start: SIM_START,
     _subs: new Set(),
     onJump(fn) { this._subs.add(fn); return () => this._subs.delete(fn); },
-    emit() { this._subs.forEach((f) => { try { f(); } catch (e) { console.error(e); } }); },
+    /** avisa quem escuta o relógio e emite o tópico 'clock' do store: ui.live(['clock', ...]) refaz o que depende da data (saltos de relógio) */
+    emit() { this._subs.forEach((f) => { try { f(); } catch (e) { console.error(e); } }); if (C.store && C.store.emit) C.store.emit('clock'); },
   };
 
   Object.assign(C, { h, append, clear, mount, icon, fmt, parseBRL, uid, rng, clamp, sum, round2, debounce, groupBy, prefersReduced, isMobile,

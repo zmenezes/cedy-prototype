@@ -176,13 +176,13 @@
   /* ------------------------------ matriz ---------------------------------- */
   /**
    * Quem pode falar com quem (CC-01 a CC-03). de/para = chaves de perfil.
-   * ctx: {aceita, silencioso, mesmaEmpresa, bloqueado}. Devolve {modo:'nenhum'|'estruturada'|'ancorada', canal, motivo}.
+   * ctx: {aceita, silencioso, mesmaEmpresa, bloqueado, op}. Devolve {modo:'nenhum'|'estruturada'|'ancorada', canal, motivo}. No canal de esclarecimentos, `financiadorAnonimo` diz se o financiador aparece anônimo (parâmetro do programa, por canal da operação: ver K.financiadorAnonimo).
    */
   K.matriz = function (de, para, ctx = {}) {
     const par = [de, para].sort().join('|'); let r;
     if (ctx.mesmaEmpresa) r = { modo: 'ancorada', canal: 'interna' };
     else if (de === 'ops' || para === 'ops' || de === 'superadmin' || para === 'superadmin') r = { modo: 'ancorada', canal: 'cedy' };
-    else if (par === 'cedente|financiador') r = ctx.aceita ? { modo: 'ancorada', canal: 'pos_aceite' } : { modo: 'estruturada', canal: 'esclarecimentos' };
+    else if (par === 'cedente|financiador') r = ctx.aceita ? { modo: 'ancorada', canal: 'pos_aceite' } : { modo: 'estruturada', canal: 'esclarecimentos', financiadorAnonimo: K.financiadorAnonimo(ctx.op) };
     else if (par === 'cedente|sacado') r = ctx.silencioso ? { modo: 'nenhum', motivo: 'Neste programa o sacado não é notificado: a plataforma nunca inicia contato com ele.' } : { modo: 'estruturada', canal: 'cedente_sacado' };
     else if (par === 'cedente|originador') r = { modo: 'estruturada', canal: 'orig_indicado' };
     else if (par === 'originador|subparceiro') r = { modo: 'ancorada', canal: 'orig_sub' };
@@ -232,15 +232,29 @@
   };
   K.visiveis = function (userId) { const u = U(userId); if (!u) return []; return db.all('conversas').filter((c) => K.acesso(c, u) && c.tipo !== 'comunicado'); };
 
-  /** nome exibido: o financiador é sempre anônimo no esclarecimento (CC-02) */
+  /**
+   * O financiador aparece anônimo no canal de esclarecimentos? Decisão 17 C: parâmetro por programa e por canal da operação
+   * (`esclarecimentos.financiadorAnonimoVitrine`, padrão sim, decisão CC-02; `...Balcao`, padrão não). Com a operação aceita vale o valor congelado nela.
+   */
+  K.financiadorAnonimo = function (op) {
+    if (!op) return true;
+    return !!E.par.get(op.canal === 'balcao' ? 'esclarecimentos.financiadorAnonimoBalcao' : 'esclarecimentos.financiadorAnonimoVitrine', { op });
+  };
+  const opDaConversa = (conv) => (conv && conv.ancora && conv.ancora.kind === 'operacao' ? db.get('operacoes', conv.ancora.id) : null);
+  /** nome exibido no esclarecimento: financiador anônimo ou identificado conforme K.financiadorAnonimo; concorrentes nunca veem o nome; no Balcão o cedente também é identificado ao financiador escolhido */
   K.autorExibido = function (msg, conv, viewer) {
     const a = msg.autor;
     if (a.tipo === 'sistema') return { nome: 'Cedy', sub: 'regra automática', tom: 'sistema' };
     if (a.tipo === 'agente') return { nome: a.nome, sub: 'Agente de IA da Cedy', tom: 'ia' };
     if (conv.canal === 'esclarecimentos') {
-      const cedyVe = isCedy(viewer);
-      if (a.chave === 'financiador') return viewer && viewer.orgId === a.orgId ? { nome: a.nome, sub: 'Sua equipe (anônimo para os demais)', tom: 'proprio' } : cedyVe ? { nome: a.nome, sub: a.orgNome + ' · anônimo para os financiadores', tom: 'outro' } : { nome: 'Financiador anônimo', sub: 'Identidade protegida até o aceite', tom: 'anonimo' };
-      if (a.chave === 'cedente' && viewer && viewer.orgId !== a.orgId && !cedyVe) return { nome: 'Cedente', sub: 'Identidade protegida até o aceite', tom: 'anonimo' };
+      const cedyVe = isCedy(viewer); const op = opDaConversa(conv); const anon = K.financiadorAnonimo(op);
+      if (a.chave === 'financiador') {
+        if (viewer && viewer.orgId === a.orgId) return { nome: a.nome, sub: anon ? 'Sua equipe (anônimo para os demais)' : 'Sua equipe (identificada para o cedente)', tom: 'proprio' };
+        if (cedyVe) return { nome: a.nome, sub: a.orgNome + (anon ? ' · anônimo para os financiadores e o cedente' : ' · identificado para o cedente'), tom: 'outro' };
+        if (!anon && op && viewer && viewer.orgId === op.cedenteId) return { nome: a.orgNome, sub: a.nome + ' · financiador', tom: 'outro' };
+        return { nome: 'Financiador anônimo', sub: 'Identidade protegida até o aceite', tom: 'anonimo' };
+      }
+      if (a.chave === 'cedente' && viewer && viewer.orgId !== a.orgId && !cedyVe && !(op && op.canal === 'balcao')) return { nome: 'Cedente', sub: 'Identidade protegida até o aceite', tom: 'anonimo' };
     }
     const ao = db.get('orgs', a.orgId); if (ao && ao.kind === 'cedy') return { nome: a.nome, sub: a.papel + ' · Cedy', tom: 'cedy' };
     return { nome: a.nome, sub: (a.orgNome ? a.orgNome + ' · ' : '') + a.papel, tom: viewer && viewer.orgId === a.orgId ? 'proprio' : 'outro' };
@@ -434,7 +448,7 @@
     const cedy = achar('cedy'); out.push({ canal: 'cedy', rotulo: 'Falar com a Cedy', desc: 'A Mesa responde nesta conversa.', modo: 'ancorada', ok: true, existente: cedy ? cedy.id : null });
     if (isCedy(u) || u.perfil === 'leitor') return out;
     const op = ancora.kind === 'operacao' ? db.get('operacoes', ancora.id) : null; const tit = ancora.kind === 'titulo' ? db.get('titulos', ancora.id) : null;
-    if (op && key === 'financiador' && op.status === 'aberta' && podeVerOp(op, orgOf(u))) { const ex = db.all('conversas').find((c) => c.canal === 'esclarecimentos' && c.ancora && c.ancora.id === op.id); out.push({ canal: 'esclarecimentos', contraOrgId: op.cedenteId, rotulo: 'Perguntar ao cedente', desc: 'Pergunta de modelo fechado. A resposta é pública para os financiadores da operação e você fica anônimo.', modo: 'estruturada', ok: !K.bloqueado(u.orgId, op.cedenteId), motivo: K.bloqueado(u.orgId, op.cedenteId) ? 'Há um bloqueio entre as empresas.' : null, existente: ex ? ex.id : null }); }
+    if (op && key === 'financiador' && op.status === 'aberta' && podeVerOp(op, orgOf(u))) { const ex = db.all('conversas').find((c) => c.canal === 'esclarecimentos' && c.ancora && c.ancora.id === op.id); out.push({ canal: 'esclarecimentos', contraOrgId: op.cedenteId, rotulo: 'Perguntar ao cedente', desc: 'Pergunta de modelo fechado. A resposta é pública para os financiadores da operação e ' + (K.financiadorAnonimo(op) ? 'você fica anônimo.' : 'o cedente vê a sua empresa identificada.'), modo: 'estruturada', ok: !K.bloqueado(u.orgId, op.cedenteId), motivo: K.bloqueado(u.orgId, op.cedenteId) ? 'Há um bloqueio entre as empresas.' : null, existente: ex ? ex.id : null }); }
     if (op && OP_ACEITA.includes(op.status) && [op.cedenteId, op.financiadorId].includes(u.orgId)) { const contra = u.orgId === op.cedenteId ? op.financiadorId : op.cedenteId; out.push({ canal: 'pos_aceite', contraOrgId: contra, rotulo: 'Conversar com ' + (u.orgId === op.cedenteId ? 'o financiador' : 'o cedente'), desc: 'Texto ancorado nesta operação. Não vale passar telefone, e-mail ou link: a Cedy registra e pode ler.', modo: 'ancorada', ok: !K.bloqueado(u.orgId, contra), motivo: K.bloqueado(u.orgId, contra) ? 'Há um bloqueio entre as empresas.' : null, existente: (achar('pos_aceite', contra) || {}).id || null }); }
     if ((op || tit) && (key === 'cedente' || key === 'sacado')) {
       const t0 = tit || (op && db.get('titulos', op.tituloIds[0])); const prod = db.get('produtos', (tit && tit.produto) || (op && op.produto));
@@ -576,7 +590,7 @@
       return Object.assign(fail(K.explicacaoFiltro(bloqueada.achados), 'CONTATO_EXTERNO'), { msg: m });
     }
     if (suspeito) K.registrarAlertaContato({ conv, msgId: m.id, user: u, padrao: 'ofuscado', mascarado: suspeito.mascarado, origem: 'agente', ts });
-    const lado = pode.lado; const patch = { ultimaMsgEm: ts, previa: (texto || (anexosOk[0] ? 'Anexo: ' + anexosOk[0].nome : '')).slice(0, 120), ultimoAutor: conv.canal === 'esclarecimentos' ? (autor.chave === 'financiador' ? 'Financiador anônimo' : 'Cedente') : u.nome, naoLidaPor: incrementaNaoLida(conv, u.id) };
+    const lado = pode.lado; const patch = { ultimaMsgEm: ts, previa: (texto || (anexosOk[0] ? 'Anexo: ' + anexosOk[0].nome : '')).slice(0, 120), ultimoAutor: conv.canal === 'esclarecimentos' ? (autor.chave === 'financiador' ? (opDaConversa(conv) && opDaConversa(conv).canal === 'balcao' && !K.financiadorAnonimo(opDaConversa(conv)) ? autor.orgNome : 'Financiador anônimo') : 'Cedente') : u.nome, naoLidaPor: incrementaNaoLida(conv, u.id) };
     const nl = Object.assign({}, patch.naoLidaPor); delete nl[u.id]; patch.naoLidaPor = nl;
     if (conv.tipo === 'chamado') Object.assign(patch, slaNaMensagem(conv, lado, status, ts));
     const pergunta = /\?/.test(texto) || (!!estruturada && K.modelosDe(conv.canal).some((x) => x.id === estruturada.modelo));

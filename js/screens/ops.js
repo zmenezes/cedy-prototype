@@ -86,7 +86,7 @@
     return h('div.stack.ops-page',
       ui.pageHeader({ eyebrow: 'Mesa Cedy', title: 'Visão geral', subtitle: 'Filas, mercado, alertas e atividade recente. Tudo atualiza ao vivo.', actions: [ui.btn('Painel de demonstração', { variant: 'secondary', icon: 'wand-sparkles', onclick: () => C.shell.openDemo() })] }),
       papelCard(),
-      ui.live(['lotes', 'casosMesa', 'kyc', 'propostas', 'operacoes', 'lances', 'extrato', 'ledger', 'orgs'], overviewBody, { class: 'stack' }));
+      ui.live(['lotes', 'casosMesa', 'kyc', 'propostas', 'operacoes', 'lances', 'extrato', 'ledger', 'orgs', 'premiacoes', 'contestacoes'], overviewBody, { class: 'stack' }));
   }
 
   /** Consciência de papel: Superadmin vê tudo; os demais veem o que podem e o que não podem fazer. */
@@ -165,6 +165,8 @@
     db.where('operacoes', (o) => o.status === 'vencida').forEach((o) => items.push({ tone: 'error', icon: 'hourglass', title: `Operação vencida: ${o.id}`, text: `${fmt.brl(E.saldoAberto(o))} em aberto, ${(orgOf(o.cedenteId) || {}).fantasia}. ${o.regresso ? 'Com regresso.' : 'Sem regresso.'}`, link: '/ops/empresas/' + o.cedenteId + '?op=' + o.id }));
     db.where('orgs', (o) => o.kind === 'sacado' && o.restricao).forEach((s) => items.push({ tone: 'warn', icon: 'shield', title: `Sacado com restrição: ${s.fantasia}`, text: s.restricao, link: '/ops/empresas/' + s.id }));
     db.where('casosMesa', (c) => c.status === 'aberto' && ['sem_fonte', 'valor'].includes(c.tipo) && now() - c.abertoEm > 12 * 3600e3).forEach((c) => items.push({ tone: 'warn', icon: 'circle-question-mark', title: `Crédito sem fonte há mais de 12h: ${fmt.brl(c.valor)}`, text: c.motivo, link: '/ops/conciliacao/' + c.id }));
+    { const dev = E.premiacoesDevidas(); if (dev.total) items.push({ tone: 'warn', icon: 'award', title: fmt.plural(dev.total, 'premiação devida', 'premiações devidas'), text: `${dev.aprovar.length ? fmt.plural(dev.aprovar.length, 'aguarda aprovação', 'aguardam aprovação') + ' (relatório já saiu)' : ''}${dev.aprovar.length && dev.pagar.length ? ' · ' : ''}${dev.pagar.length ? fmt.plural(dev.pagar.length, 'aguarda pagamento', 'aguardam pagamento') + ' (data de pagamento passou)' : ''}.`, link: '/ops/faturamento?aba=premios&devidas=1' }); }
+    E.contestacoesVencidas().forEach((c) => items.push({ tone: 'error', icon: 'flag', title: `Contestação de premiação vencida: ${(orgOf(c.origId) || {}).fantasia || c.origId}`, text: `O prazo da Mesa era ${fmt.date(c.slaAte)} (${c.slaDiasUteis || E.par.get('premiacao.contestacaoSlaDiasUteis')} dias úteis). ${c.responsavelId ? 'Responsável: ' + ((C.store.db.get('users', c.responsavelId) || {}).nome || '—') : 'Sem responsável: assuma e decida.'}`, link: '/ops/faturamento?aba=premios&devidas=1' }));
     db.where('orgs', (o) => o.status === 'suspenso').forEach((o) => items.push({ tone: 'warn', icon: 'ban', title: `Cadastro suspenso: ${o.fantasia || o.nome}`, text: o.motivoSuspensao || 'Suspenso pela Mesa.', link: '/ops/empresas/' + o.id }));
     const np = db.where('propostas', (p) => p.status === 'pendente').length;
     if (np) items.push({ tone: 'ai', icon: 'sparkles', title: fmt.plural(np, 'proposta de agente aguardando', 'propostas de agentes aguardando'), text: 'Nenhum agente executa sozinho em R2 ou R3: a decisão é humana.', link: '/ops/agentes' });
@@ -213,10 +215,11 @@
       rows, rowKey: (l) => l.id, onRowClick: (l) => C.router.go('/ops/mesa/' + l.id),
       empty: ui.empty({ icon: tab === 'validando' ? 'circle-check' : 'inbox', title: tab === 'validando' ? 'Fila zerada' : 'Nada por aqui', text: tab === 'validando' ? 'Nenhum lote aguardando validação.' : 'Nenhum lote nesta aba.', action: tab === 'validando' ? ui.btn('Ver visão geral', { route: '/ops' }) : null }),
       columns: [
-        { key: 'id', label: 'Lote', mobile: 'primary', render: (l) => h('div.cell-main', h('strong.mono', l.id, l.primeiraOperacao ? ' ' : null, l.primeiraOperacao ? ui.badge('1ª operação', 'blue', { title: 'Meta de 24h' }) : null), h('small', `${fmt.date(l.criadoEm)} · ${l.origem === 'xml' ? 'XML' : l.origem}`)) },
+        { key: 'id', label: C.t('lote', { cap: true }), mobile: 'primary', render: (l) => h('div.cell-main', h('strong.mono', l.id, l.primeiraOperacao ? ' ' : null, l.primeiraOperacao ? ui.badge('1ª operação', 'blue', { title: 'Meta de 24h' }) : null), h('small', `${fmt.date(l.criadoEm)} · ${l.origem === 'xml' ? 'XML' : l.origem}`)) },
         { key: 'ced', label: 'Cedente', mobile: 'show', render: (l) => F.orgCell(orgOf(l.cedenteId)) },
-        { key: 'tit', label: 'Títulos', render: (l) => { const f = loteFlags(l); return h('div.row.nowrap', h('span.num.nowrap', fmt.plural(f.n, 'título', 'títulos')), f.erros ? ui.badge(fmt.plural(f.erros, 'erro', 'erros'), 'red') : null, f.avisos ? ui.badge(fmt.plural(f.avisos, 'aviso', 'avisos'), 'amber') : null); } },
+        { key: 'tit', label: C.t('titulo', { plural: true, cap: true }), render: (l) => { const f = loteFlags(l); return h('div.row.nowrap', h('span.num.nowrap', fmt.plural(f.n, C.t('titulo'), C.t('titulo', { plural: true }))), f.erros ? ui.badge(fmt.plural(f.erros, 'erro', 'erros'), 'red') : null, f.avisos ? ui.badge(fmt.plural(f.avisos, 'aviso', 'avisos'), 'amber') : null); } },
         { key: 'valor', label: 'Valor', align: 'right', sort: (a, b) => a.total - b.total, render: (l) => h('span.num', fmt.brl(l.total)) },
+        { key: 'faixa', label: 'Faixa e quem decide', mobile: 'hide', render: (l) => (l.status === 'validando' ? C.chk.mesaFaixaCell(l) : h('small.muted', l.decididoTipo === 'motor' ? 'decidido pelo motor' : 'decidido por pessoa')) },
         { key: 'agente', label: 'Agente', mobile: 'hide', render: (l) => agentChip(propFor('lote', l.id, true)[0]) || h('small.muted', 'sem proposta') },
         { key: 'sla', label: 'Prazo', sort: (a, b) => a.slaAte - b.slaAte, render: (l) => h('span.nowrap', l.status === 'validando' ? slaView(l.slaAte) : h('small.muted', l.status === 'aprovado' ? `aprovado ${fmt.rel(l.decididoEm)}` : `recusado ${fmt.rel(l.decididoEm || l.criadoEm)}`)) },
       ],
@@ -224,7 +227,7 @@
   }
 
   /* ======================== 3. /ops/mesa/:id =============================== */
-  const FLAG_LABEL = { AGUARDA_SACADO: 'Aguarda sacado', CHAVE: 'Chave inválida', CONTESTADO: 'Contestado', DUPLICADO: 'Duplicado', EMISSAO_FUTURA: 'Emissão futura', EMITENTE: 'Emitente', LASTRO_COMPROVANTE: 'Sem comprovante', LASTRO_XML: 'Sem XML', PRAZO_MAX: 'Prazo máximo', PRAZO_MIN: 'Prazo mínimo', SACADO_NOVO: 'Sacado novo', SACADO_RESTRICAO: 'Restrição', TICKET: 'Ticket', VENCIDO: 'Vencido' };
+  const FLAG_LABEL = { AGUARDA_SACADO: 'Aguarda sacado', AGUARDA_LIGACAO: 'Aguarda ligação', CHECAGEM_SEFAZ: 'SEFAZ (simulado)', CHECAGEM_REGISTRADORA: 'Registradora (simulado)', CHECAGEM_SCR: 'SCR (simulado)', CHECAGEM_RESTRITIVOS: 'Restritivos', CHECAGEM_BOLETO: 'Boleto', CHAVE: 'Chave inválida', CONTESTADO: 'Contestado', DUPLICADO: 'Duplicado', EMISSAO_FUTURA: 'Emissão futura', EMITENTE: 'Emitente', LASTRO_COMPROVANTE: 'Sem comprovante', LASTRO_XML: 'Sem XML', PRAZO_MAX: 'Prazo máximo', PRAZO_MIN: 'Prazo mínimo', SACADO_NOVO: 'Sacado novo', SACADO_RESTRICAO: 'Restrição', TICKET: 'Ticket', VENCIDO: 'Vencido' };
   const MOTIVOS_EXCLUSAO = [{ value: 'Ticket abaixo do mínimo do programa', label: 'Ticket mínimo' }, { value: 'Sacado com restrição cadastral', label: 'Sacado com restrição' }, { value: 'Lastro incompleto', label: 'Lastro incompleto' }, { value: 'Duplicidade de NF-e', label: 'Duplicidade' }];
 
   function vLote(ctx) {
@@ -252,11 +255,12 @@
       subtitle: `${ced ? ced.fantasia || ced.nome : 'Cedente'} · importado por ${imp ? imp.nome : 'origem externa'} em ${fmt.datetime(lote.criadoEm)}`,
       actions: [ui.status('lote', lote.status), lote.primeiraOperacao ? ui.badge('1ª operação: meta de 24h', 'blue') : null, !decided ? slaView(lote.slaAte) : null] });
 
-    if (decided) return h('div.stack.ops-page', head, loteOutcome(lote), h('div.grid.g-main-side', h('div.stack', ui.card({ title: 'Títulos do lote' }, titulosResumo(titulos)), trilhaCard('lote', lote.id, 'Trilha do lote')), h('div.stack', cedenteCtxCard(ced), agentPropsCard('lote', lote.id))));
+    if (decided) return h('div.stack.ops-page', head, loteOutcome(lote), ...C.ext.cards('lote.ops', lote), h('div.grid.g-main-side', h('div.stack', ui.card({ title: 'Títulos do lote' }, titulosResumo(titulos)), trilhaCard('lote', lote.id, 'Trilha do lote')), h('div.stack', cedenteCtxCard(ced), agentPropsCard('lote', lote.id))));
 
     const hourOk = (() => { const t = C.cal.sp(now()); return C.cal.isUtil(now()) && t.h >= 8 && t.h < 18; })();
     return h('div.stack.ops-page', head,
-      !hourOk ? ui.callout({ tone: 'info', icon: 'clock', title: 'Fora da janela de validação', text: 'O SLA corre em horas úteis (dias úteis, 8h às 18h). A decisão continua liberada, e a Mesa simulada aprova lotes sem erro ao fim do SLA.' }) : null,
+      ...C.ext.cards('lote.ops', lote),
+      !hourOk ? ui.callout({ tone: 'info', icon: 'clock', title: 'Fora da janela de validação', text: 'O SLA corre em horas úteis (dias úteis, 8h às 18h). A decisão continua liberada.' + (db.cfg().mesaSimulada ? ' A Mesa simulada (somente demonstração) aprova lotes sem erro ao fim do SLA.' : '') }) : null,
       h('div.grid.g-main-side',
         h('div.stack',
           ui.card({ title: 'Títulos do lote', subtitle: 'Desmarque um título para excluí-lo da aprovação (aprovação parcial). Títulos recusados pelas regras não entram.', actions: [ui.badge(`${validos.length} aptos`, 'green')] }, titulosTable(titulos, excl, drawSum), h('div.sp-3'), sumBox),
@@ -323,13 +327,13 @@
       actions: [next ? ui.btn(`Próximo da fila: ${next.id}`, { variant: 'primary', size: 'sm', icon: 'arrow-right', route: '/ops/mesa/' + next.id }) : null, ui.btn('Voltar para a fila', { size: 'sm', route: '/ops/mesa' })] });
   }
 
-  const sacadoCell = (t) => { const s = orgOf(t.sacadoId); return h('div.cell-main', h('strong', s ? s.fantasia : 'Não cadastrado'), h('div.row.nowrap', { style: { gap: '4px' } }, s ? F.ratingBadge(s.rating || 'D') : null, s && s.restricao ? ui.badge('Restrição', 'red', { title: s.restricao }) : null)); };
+  const sacadoCell = (t) => { const s = orgOf(t.sacadoId); return h('div.cell-main', h('strong', s ? s.fantasia : 'Não cadastrado'), h('div.row.nowrap', { style: { gap: '4px' } }, s ? F.ratingBadge(s, { perfil: 'ops' }) : null, s && s.restricao ? ui.badge('Restrição', 'red', { title: s.restricao }) : null)); };
 
   /** Tabela do lote já decidido: só leitura. */
   function titulosResumo(titulos) {
     return ui.table({ rows: titulos, rowKey: (t) => t.id,
       columns: [
-        { key: 'numero', label: 'Título', mobile: 'primary', render: (t) => h('div.cell-main', h('strong.mono', t.numero), h('small', `${t.tipo} · vence ${fmt.date(t.vencimento)}`)) },
+        { key: 'numero', label: C.t('titulo', { cap: true }), mobile: 'primary', render: (t) => h('div.cell-main', h('strong.mono', t.numero), h('small', `${t.tipo} · vence ${fmt.date(t.vencimento)}`)) },
         { key: 'sac', label: 'Sacado', render: sacadoCell },
         { key: 'valor', label: 'Valor', align: 'right', render: (t) => h('span.num', fmt.brl(t.valor)) },
         { key: 'st', label: 'Situação', render: (t) => ui.status('titulo', t.status) },
@@ -339,7 +343,7 @@
   function titulosTable(titulos, excl, drawSum) {
     return ui.table({ rows: titulos, rowKey: (t) => t.id,
       columns: [
-        { key: 'numero', label: 'Título', mobile: 'primary', render: (t) => h('div.cell-main', h('strong.mono', t.numero), h('small', `${t.tipo} · vence ${fmt.date(t.vencimento)}`)) },
+        { key: 'numero', label: C.t('titulo', { cap: true }), mobile: 'primary', render: (t) => h('div.cell-main', h('strong.mono', t.numero), h('small', `${t.tipo} · vence ${fmt.date(t.vencimento)}`)) },
         { key: 'sac', label: 'Sacado', render: sacadoCell },
         { key: 'valor', label: 'Valor', align: 'right', render: (t) => h('span.num', fmt.brl(t.valor)) },
         { key: 'flags', label: 'Checagens', mobile: 'hide', render: (t) => h('div.ops-flags', (t.flags || []).map((f) => ui.badge(FLAG_LABEL[f.codigo] || f.codigo, f.nivel === 'erro' ? 'red' : 'amber', { title: f.msg }))) },
@@ -391,7 +395,7 @@
   }
 
   /* ======================= 4. /ops/conciliacao ============================= */
-  const CASO_TIPO = { parcial: ['Parcial', 'amber'], sem_fonte: ['Sem fonte', 'red'], valor: ['Valor divergente', 'amber'], empate: ['Empate', 'blue'] };
+  const CASO_TIPO = { parcial: ['Parcial', 'amber'], sem_fonte: ['Sem fonte', 'red'], valor: ['Valor divergente', 'amber'], empate: ['Empate', 'blue'], direto: ['Título não antecipado', 'blue'] };
   const casoBadge = (t) => ui.badge.apply(null, CASO_TIPO[t] || [t, 'neutral']);
 
   function vConciliacao(ctx) {
@@ -448,7 +452,7 @@
 
   function creditoCard(linha) {
     return ui.card({ title: 'Crédito no extrato', subtitle: 'Linha da conta de liquidação que gerou o caso' },
-      ui.kv([['Data', fmt.datetime(linha.ts)], ['Valor', h('strong.num.nowrap', fmt.brl(linha.valor))], ['Pagador', linha.pagadorNome || '—', linha.pagadorCnpj ? 'CNPJ ' + fmt.cnpj(linha.pagadorCnpj) : null], ['Descrição', linha.descricao || '—'], ['Situação', ui.status('extrato', linha.status)]]));
+      ui.kv([['Data', fmt.datetime(linha.ts)], ['Valor', h('strong.num.nowrap', fmt.brl(linha.valor))], ['Pagador', linha.pagadorNome || '—', linha.pagadorCnpj ? 'CNPJ ' + fmt.cnpj(linha.pagadorCnpj) : null], ['Descrição', linha.descricao || '—'], ['Regra de conciliação', C.liq ? C.liq.regraNode(linha) : '3 fatores'], ['Situação', ui.status('extrato', linha.status)]]));
   }
 
   function fatoresCard(linha, cand) {
@@ -474,9 +478,9 @@
     const repasses = linha ? db.where('repasses', (r) => r.linhaId === linha.id) : [];
     if (!matches.length) return null;
     return ui.card({ title: 'Efeito aplicado', subtitle: 'Operações liquidadas e repasses agendados a partir deste crédito' },
-      ui.table({ rows: matches, rowKey: (m, i) => (m.opId || 'rl') + i,
+      ui.table({ rows: matches, rowKey: (m, i) => (m.opId || m.tituloId || 'rl') + i,
         columns: [
-          { key: 'op', label: 'Destino', mobile: 'primary', render: (m) => m.opId ? h('div.cell-main', h('a.mono.strong', { href: '#/ops/empresas/' + (linha.orgId) + '?op=' + m.opId }, m.opId), h('small', m.natureza === 'liquidacao' ? 'Liquidação total' : 'Liquidação parcial')) : h('div.cell-main', h('strong', 'Recurso Livre'), h('small', 'Fica com o cedente')) },
+          { key: 'op', label: 'Destino', mobile: 'primary', render: (m) => m.opId ? h('div.cell-main', h('a.mono.strong', { href: '#/ops/empresas/' + (linha.orgId) + '?op=' + m.opId }, m.opId), h('small', m.natureza === 'liquidacao' ? 'Liquidação total' : 'Liquidação parcial')) : m.natureza === 'pago_direto' ? h('div.cell-main', h('strong.mono', m.numero), h('small', 'Pago pelo sacado, sem antecipação')) : h('div.cell-main', h('strong', 'Recurso Livre'), h('small', 'Fica com o cedente')) },
           { key: 'valor', label: 'Valor', align: 'right', render: (m) => h('span.num', fmt.brl(m.valor)) },
           { key: 'st', label: 'Operação agora', render: (m) => { const op = m.opId && db.get('operacoes', m.opId); return op ? ui.status('operacao', op.status) : h('small.muted', '—'); } },
           { key: 'rep', label: 'Repasse ao financiador', mobile: 'hide', render: (m) => { const r = repasses.find((x) => x.opId === m.opId); return r ? h('div.cell-main', h('span.num', fmt.brl(r.valor)), h('small', `${orgOf(r.finId) ? (orgOf(r.finId).fantasia || orgOf(r.finId).nome) : ''} · ${r.status === 'pago' ? 'pago' : 'previsto até ' + fmt.date(r.previstoPara)}`)) : h('small.muted', '—'); } },
@@ -488,7 +492,7 @@
     const devolvido = caso.resultado === 'nao_identificado';
     return h('div.stack.ops-page',
       ui.pageHeader({ eyebrow: 'Mesa Conciliadora', back: '/ops/conciliacao', title: 'Caso ' + casoCode(caso), subtitle: `${ced ? ced.fantasia || ced.nome : ''} · resolvido ${fmt.rel(caso.resolvidoEm || caso.abertoEm)}`, actions: [casoBadge(caso.tipo), ui.badge('Resolvido', 'green', { dot: true })] }),
-      ui.callout({ tone: 'success', icon: 'circle-check', title: devolvido ? 'Devolvido como Recurso Livre' : `Rateio aplicado por ${(userOf(caso.resolvidoPor) || {}).nome || 'Mesa'}`, text: devolvido ? caso.motivo : (linha ? `Crédito de ${fmt.brl(linha.valor)} conciliado.` : null), actions: [ui.btn('Voltar para a fila', { size: 'sm', route: '/ops/conciliacao' })] }),
+      ui.callout({ tone: 'success', icon: 'circle-check', title: devolvido ? 'Devolvido como Recurso Livre' : caso.resultado === 'pago_direto' ? `Baixado como pago pelo sacado, sem antecipação, por ${(userOf(caso.resolvidoPor) || {}).nome || 'Mesa'}` : `Rateio aplicado por ${(userOf(caso.resolvidoPor) || {}).nome || 'Mesa'}`, text: devolvido ? caso.motivo : (linha ? `Crédito de ${fmt.brl(linha.valor)} conciliado.` : null), actions: [ui.btn('Voltar para a fila', { size: 'sm', route: '/ops/conciliacao' })] }),
       h('div.grid.g-main-side', h('div.stack', efeitoCard(linha), trilhaCard('extrato', caso.linhaId, 'Trilha do caso')), linha ? creditoCard(linha) : null));
   }
 
@@ -498,16 +502,18 @@
     const cand = candidatosDoCaso(caso, linha);
     const sug = caso.sugestao || null;
     const prop = propFor('casoMesa', caso.id, false)[0];
-    const vals = {}; const inputs = {};
+    const vals = {}; const inputs = {}; const ecos = {};
     cand.forEach((c) => { vals[c.op.id] = 0; });
     const restoBox = h('div');
     const prevBox = h('div');
     const drawResto = () => {
       const soma = C.round2(C.sum(Object.keys(vals), (k) => vals[k] || 0));
       const resto = C.round2(linha.valor - soma);
-      C.mount(restoBox, h('div.ops-sum',
+      cand.forEach((c) => { const v = vals[c.op.id] || 0; ecos[c.op.id].textContent = v > 0 ? `${fmt.brl(v)} de ${fmt.brl(linha.valor)}` : ''; });
+      C.mount(restoBox, h('div.stack.tight', h('div.ops-sum',
         h('span', h('strong.num.nowrap', fmt.brl(soma)), h('span.muted', ' rateados')),
-        resto < -0.01 ? ui.badge('Excede em ' + fmt.brl(-resto), 'red') : h('span', h('strong.num.nowrap', fmt.brl(resto)), h('span.muted', ' viram Recurso Livre'))));
+        resto < -0.01 ? ui.badge('Excede em ' + fmt.brl(-resto), 'red') : h('span', h('strong.num.nowrap', fmt.brl(resto)), h('span.muted', ' viram Recurso Livre'))),
+        soma > 0 && resto > soma + 0.01 ? ui.callout({ tone: 'warn', title: 'A sobra é maior que o rateado', text: `Só ${fmt.brl(soma)} de ${fmt.brl(linha.valor)} vão para as operações; ${fmt.brl(resto)} viram Recurso Livre. Confira se digitou os centavos certos.` }) : null));
       const linhasPrev = Object.keys(vals).filter((k) => (vals[k] || 0) > 0).map((k) => {
         const c = cand.find((x) => x.op.id === k);
         return h('div.small', h('span.mono', k), ' recebe ', h('strong.nowrap', fmt.brl(vals[k])), h('span.muted', c && vals[k] >= c.aberto - 0.5 ? ' e liquida' : ' (parcial)'));
@@ -521,17 +527,18 @@
       drawResto();
       ui.toast('Sugestão aplicada nos campos', { type: 'info', text: 'Confira e confirme: a decisão é humana.' });
     };
-    cand.forEach((c) => { inputs[c.op.id] = ui.currency({ value: 0, aria: 'Rateio para ' + c.op.id, onInput: (v) => { vals[c.op.id] = v || 0; drawResto(); } }); });
+    cand.forEach((c) => { ecos[c.op.id] = h('div.small.muted.ops-rateio-eco', { 'aria-live': 'polite' }); inputs[c.op.id] = ui.currency({ value: 0, aria: 'Rateio para ' + c.op.id, onInput: (v) => { vals[c.op.id] = v || 0; drawResto(); } }); });
     drawResto();
 
     const head = ui.pageHeader({ eyebrow: 'Mesa Conciliadora', back: '/ops/conciliacao', title: 'Caso ' + casoCode(caso),
       subtitle: `${ced ? ced.fantasia || ced.nome : ''} · ${caso.motivo}`, actions: [casoBadge(caso.tipo), slaView(caso.slaAte)] });
     const candCard = ui.card({ title: 'Operações candidatas', subtitle: 'Saldo aberto por operação. Vencidas primeiro, depois as mais antigas; o que sobrar vira Recurso Livre.' },
+      cand.length ? h('div.small.muted.ops-rateio-dica', icon('info', 14), ' Digite os centavos: ', h('strong', '100000'), ' vira ', h('strong', 'R$ 1.000,00'), '. Cada campo mostra por extenso o que será rateado.') : null,
       cand.length ? ui.table({ rows: cand, rowKey: (c) => c.op.id,
         columns: [
           { key: 'op', label: 'Operação', mobile: 'primary', render: (c) => h('div.cell-main', h('div.row.nowrap', h('a.mono.strong', { href: '#/ops/empresas/' + c.op.cedenteId + '?op=' + c.op.id }, c.op.id), c.vencida ? ui.badge('Vencida', 'red') : null, c.abertoPagador > 0 ? ui.badge('Do pagador', 'blue', { title: 'Tem título do sacado que pagou este crédito' }) : null), h('small', `${fmt.plural(c.tits.length, 'título', 'títulos')} · vence ${fmt.date(c.venc)}`)) },
           { key: 'aberto', label: 'Em aberto', align: 'right', render: (c) => h('span.num', fmt.brl(c.aberto)) },
-          { key: 'rateio', label: 'Rateio', align: 'right', render: (c) => h('div.ops-rateio', inputs[c.op.id]) },
+          { key: 'rateio', label: 'Rateio', align: 'right', render: (c) => h('div.ops-rateio', inputs[c.op.id], ecos[c.op.id]) },
         ] }) : ui.empty({ icon: 'inbox', title: 'Sem operações candidatas', text: 'Nenhuma operação paga, vencida ou parcial para este cedente.' }));
     const sugCard = ui.card({ title: 'Sugestão do agente', subtitle: sug ? `Agente de Conciliação · confiança de ${Math.round(((prop && prop.confianca) || 0.82) * 100)}%` : null, class: 'card-ai', actions: sug ? [ui.btn('Usar sugestão', { variant: 'ai', size: 'sm', icon: 'sparkles', onclick: aplicarSugestao })] : null },
       sug ? h('div.stack.tight',
@@ -540,15 +547,40 @@
         h('div.small.muted', 'A IA sugere, a Mesa aplica.'))
         : h('p.muted.small', 'O agente não tem sugestão para este crédito. Monte o rateio manualmente ou devolva como não identificado.'));
     return h('div.stack.ops-page', head,
-      caso.tipo === 'empate' ? ui.callout({ tone: 'info', title: 'Empate: 48h para desempatar', text: 'Duas ou mais operações têm o mesmo valor exato. Desempate pela operação vencida, depois pela mais antiga. Só uma liquida com este crédito; a outra segue aberta.' }) : null,
+      caso.tipo === 'empate' ? ui.callout({ tone: 'info', title: 'Empate: 48h para desempatar', text: caso.sugestao && caso.sugestao.diretos ? 'Mais de um título ou operação tem o valor exato do crédito. Escolha abaixo o título não antecipado que o sacado pagou, ou rateie para a operação antecipada correta.' : 'Duas ou mais operações têm o mesmo valor exato. Desempate pela operação vencida, depois pela mais antiga. Só uma liquida com este crédito; a outra segue aberta.' }) : null,
       h('div.grid.g-main-side',
-        h('div.stack', creditoCard(linha), fatoresCard(linha, cand), candCard, agentPropsCard('casoMesa', caso.id), trilhaCard('extrato', caso.linhaId, 'Trilha do caso')),
+        h('div.stack', creditoCard(linha), diretosCard(caso, linha), fatoresCard(linha, cand), candCard, agentPropsCard('casoMesa', caso.id), trilhaCard('extrato', caso.linhaId, 'Trilha do caso')),
         h('div.stack', sugCard,
           ui.card({ title: 'Efeito previsto', subtitle: 'Antes de confirmar' }, restoBox, h('div.sp-3'), prevBox),
           ui.card({ title: 'Decisão da Mesa', subtitle: 'Classe R3: sempre uma pessoa confirma.' }, h('div.stack.tight',
             ui.btn('Aplicar rateio', Object.assign({ variant: 'primary', icon: 'check', block: true, onclick: Ops.guard('ops.conciliar', () => aplicarRateio(caso, linha, vals, cand)) }, Ops.permBtn('ops.conciliar'))),
             ui.btn('Devolver, não identificado', Object.assign({ icon: 'rotate-ccw', block: true, onclick: Ops.guard('ops.conciliar', () => devolverCaso(caso, linha)) }, Ops.permBtn('ops.conciliar'))),
             ui.btn('Pedir informação ao cedente', Object.assign({ variant: 'ghost', icon: 'message-circle', block: true, onclick: Ops.guard('ops.conciliar', () => pedirInfoCaso(caso)) }, Ops.permBtn('ops.conciliar'))))))));
+  }
+
+  /** Títulos não antecipados candidatos (decisão 6): a Mesa escolhe qual o sacado pagou e baixa como "pago pelo sacado, sem antecipação" (sem repasse a financiador). */
+  function diretosCard(caso, linha) {
+    const dir = (caso.sugestao && caso.sugestao.diretos) || [];
+    if (!dir.length) return null;
+    const vivos = dir.filter((d) => d.tituloIds.every((id) => { const t = db.get('titulos', id); return t && t.status === 'disponivel'; }));
+    return ui.card({ title: 'Títulos não antecipados candidatos', subtitle: 'O sacado pode ter pago direto ao cedente. A baixa não gera repasse a financiador.' },
+      vivos.length ? ui.table({ rows: vivos, rowKey: (d) => d.tituloIds.join('+'), columns: [
+        { key: 't', label: 'Título', mobile: 'primary', render: (d) => h('div.cell-main', h('strong.mono', d.numeros.join(' + ')), h('small', d.tituloIds.length > 1 ? 'Grupo do mesmo vencimento' : 'Título único')) },
+        { key: 'v', label: 'Valor', align: 'right', render: (d) => h('span.num', fmt.brl(d.valor)) },
+        { key: 'a', label: '', align: 'right', render: (d) => ui.btn('Baixar como pago direto', Object.assign({ size: 'sm', variant: 'primary', icon: 'check', onclick: Ops.guard('ops.conciliar', () => baixarDiretoCaso(caso, linha, d)) }, Ops.permBtn('ops.conciliar'))) },
+      ] }) : ui.empty({ icon: 'inbox', title: 'Nenhum candidato disponível', text: 'Os títulos sugeridos já não estão disponíveis (foram antecipados, baixados ou recusados).' }));
+  }
+  function baixarDiretoCaso(caso, linha, d) {
+    const sobra = C.round2(linha.valor - d.valor);
+    ui.confirm({ title: `Baixar ${d.numeros.join(' + ')} como pago pelo sacado?`, tone: 'primary', confirmLabel: 'Baixar título',
+      text: `Crédito de ${fmt.brl(linha.valor)} contra ${fmt.brl(d.valor)} do título${d.tituloIds.length > 1 ? 's' : ''}. ${sobra > 0.5 ? `${fmt.brl(sobra)} de sobra viram Recurso Livre do cedente.` : 'Sem sobra.'} Sem repasse a financiador; avisa o cedente e registra R3 na trilha.` })
+      .then((okc) => {
+        if (!okc) return;
+        const r = E.resolverCasoDireto(caso.id, d.tituloIds, { userId: meId() });
+        if (!r.ok) { ui.toast('Não foi possível baixar', { type: 'error', text: r.erro }); return; }
+        ui.toast('Título baixado', { type: 'success', text: `${d.numeros.join(' + ')} como pago pelo sacado, sem antecipação.` });
+        C.router.go('/ops/conciliacao/' + caso.id);
+      });
   }
 
   const fechaRateioProps = (caso, status, extra) => db.where('propostas', (p) => p.status === 'pendente' && p.tipo === 'ratear' && (p.entidade.id === caso.id || p.entidade.id === 'pendente')).forEach((p) => db.patch('propostas', p.id, Object.assign({ status, decididoPor: meName(), decididoEm: now() }, extra)));
@@ -563,8 +595,16 @@
       const c = cand.find((x) => x.op.id === a.opId); const fin = orgOf(db.get('operacoes', a.opId).financiadorId);
       return h('div.small', h('span.mono', a.opId), ' recebe ', h('strong.nowrap', fmt.brl(a.valor)), h('span.muted', c && a.valor >= c.aberto - 0.5 ? ` e liquida. Repasse a ${(fin && fin.fantasia) || 'financiador'}.` : ' (parcial). Repasse parcial.'));
     });
-    ui.confirm({ title: `Aplicar rateio de ${fmt.brl(linha.valor)}?`, tone: 'primary', confirmLabel: 'Aplicar rateio',
-      text: `${fmt.brl(soma)} rateados e ${fmt.brl(sobra)} de sobra como Recurso Livre.`, children: h('div.stack.tight', detalhe, h('div.small.muted', 'Avisa cedente e financiador, agenda os repasses e registra R3 na trilha.')) })
+    /* sobra grande: destaque na confirmação; acima de X% do crédito exige ciência (X = conciliacao.sobraCienciaPct; padrão 30 enquanto a chave não estiver registrada) */
+    const sobraLimitePct = C.parOr('conciliacao.sobraCienciaPct', 30);
+    const sobraPct = linha.valor > 0 ? (sobra / linha.valor) * 100 : 0;
+    const sobraMaior = sobra > soma + 0.01; const exigeCiencia = sobraPct > sobraLimitePct + 1e-9;
+    ui.confirm({ title: `Aplicar rateio de ${fmt.brl(linha.valor)}?`, tone: 'primary', icon: exigeCiencia ? 'triangle-alert' : undefined, confirmLabel: 'Aplicar rateio',
+      text: `${fmt.brl(soma)} de ${fmt.brl(linha.valor)} rateados e ${fmt.brl(sobra)} de sobra como Recurso Livre.`,
+      ciencia: exigeCiencia ? `Estou ciente de que ${fmt.brl(sobra)} (${fmt.num(sobraPct, 0)} % do crédito) viram Recurso Livre do cedente e não liquidam nenhuma operação.` : null,
+      children: h('div.stack.tight',
+        sobraMaior || exigeCiencia ? ui.callout({ tone: 'warn', title: sobraMaior ? 'A sobra é maior que o rateado' : 'Sobra acima do esperado', text: `Recurso Livre de ${fmt.brl(sobra)}${sobraMaior ? `, contra ${fmt.brl(soma)} rateados` : ''}. ${exigeCiencia ? `Passa de ${fmt.num(sobraLimitePct, 0)} % do crédito: confirme que não foi erro de digitação dos centavos.` : ''}` }) : null,
+        detalhe, h('div.small.muted', 'Avisa cedente e financiador, agenda os repasses e registra R3 na trilha.')) })
       .then((okc) => {
         if (!okc) return;
         const r = E.resolverCaso(caso.id, aloc, { userId: meId() });
@@ -665,7 +705,8 @@
     const agenteCard = ui.card({ title: 'Parecer do agente', subtitle: `Agente de Documentos · atualizado ${fmt.rel(k.atualizadoEm)}`, class: 'card-ai', actions: [ui.ai('IA')] },
       h('div.stack.tight', h('p', k.agenteResumo || 'Sem resumo do agente.'), h('div.row', ui.badge('Risco ' + ({ baixo: 'baixo', medio: 'médio', alto: 'alto' }[k.risco] || '—'), k.risco === 'baixo' ? 'green' : 'amber'))));
     const dadosCard = ui.card({ title: 'Dados da empresa' },
-      org ? ui.kv([['Razão social', org.nome], ['Nome fantasia', org.fantasia || '—'], ['CNPJ', fmt.cnpj(org.cnpj)], ['Cidade/UF', `${org.cidade || ''}/${org.uf || ''}`], ['Setor', org.setor || org.tipo || '—'], ['Faturamento anual', org.faturamentoAnual ? h('span.nowrap', fmt.brl(org.faturamentoAnual)) : '—'], ['Score Cedy', org.scoreCedy || 'em formação'], ['Situação', ui.status('org', org.status)]], { cols: 2 }) : h('span.muted', '—'));
+      org ? ui.kv([['Razão social', org.nome], ['Nome fantasia', org.fantasia || '—'], ['CNPJ', fmt.cnpj(org.cnpj)], ['Cidade/UF', `${org.cidade || ''}/${org.uf || ''}`], ['Setor', org.setor || org.tipo || '—'], ['Faturamento anual', org.faturamentoAnual ? h('span.nowrap', fmt.brl(org.faturamentoAnual)) : '—'], ['Score Cedy', org.scoreCedy || 'em formação'], ['Situação', ui.status('org', org.status)]]
+        .concat(org.fundo ? [['Tipo de veículo', org.fundo.tipoVeiculo ? String(org.fundo.tipoVeiculo).toUpperCase() : '—'], ['Regulamento ou registro', org.fundo.regulamento || '—'], ['Administrador', org.fundo.administrador || '—'], ['Gestor', org.fundo.gestor || '—']] : []), { cols: 2 }) : h('span.muted', '—'));
     const docsCard = ui.card({ title: 'Documentos', subtitle: `${docs.filter((d) => d.status === 'ok').length} de ${docs.length} conferidos` },
       h('div.list', docs.map((d, i) => h('div.list-item.ops-docrow',
         h('span', { class: ['ops-check-ic', 'st-' + (d.status === 'ok' ? 'ok' : d.status === 'expirado' ? 'fail' : 'warn')] }, icon(d.status === 'ok' ? 'circle-check' : d.status === 'pendente' ? 'clock' : 'circle-alert', 16)),

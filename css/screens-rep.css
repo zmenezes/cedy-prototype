@@ -1,0 +1,15 @@
+/* Cedy, repactuação (RP): acordo de pagamento sobre operação vencida. Prefixo rep-. */
+.rep-live { display: contents; }
+.rep-efeitos ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.rep-efeitos li { color: var(--ink-2); }
+.rep-card .kv { margin: 0; }
+.rep-card .callout .countdown { white-space: nowrap; }
+.rep-hist .list-item .badge { flex: none; }
+.rep-termos .kv-row { flex-wrap: wrap; }
+.rep-termos dt { flex: 1 1 220px; white-space: normal; }
+.rep-termos dd { flex: 1 1 150px; }
+@media (max-width: 640px) {
+  .rep-card .callout { flex-wrap: wrap; }
+  .rep-card .row { flex-wrap: wrap; }
+  .rep-card .btn { max-width: 100%; }
+}

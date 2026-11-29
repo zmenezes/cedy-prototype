@@ -216,7 +216,7 @@
     const semPerm = !C.can('ops.agentes');
     const dica = semPerm ? C.cannotMsg('ops.agentes') : null;
     return ui.card({ class: 'op2-prop' },
-      h('div.row.between', h('div.row', ui.ai(ag ? ag.nome : p.agenteId), classeBadge(p.classe)), h('small.muted', `${fmt.rel(p.ts)} · ${fmt.datetime(p.ts)}`)),
+      h('div.row.between', h('div.row', ui.ai(ag ? ag.nome : p.agenteId), classeBadge(p.classe)), h('small.muted', `${fmt.relSimples(p.ts)} · ${fmt.datetime(p.ts)}`)),
       h('h4.op2-prop-title', p.resumo),
       h('ul.op2-ev', (p.evidencias || []).map((e) => h('li', icon('check', 13), h('span', e)))),
       h('div.op2-prop-meta', h('div.op2-conf', h('small.muted', 'Confiança de ' + fmt.pct(p.confianca * 100, 0)), ui.progress(Math.round(p.confianca * 100), { tone: p.confianca >= 0.85 ? 'green' : p.confianca >= 0.7 ? undefined : 'amber', thin: true })), h('div.small', h('span.muted', 'Item: '), entidadeLink(p.entidade))),
@@ -251,6 +251,7 @@
     db.batch(() => {
       if (!aprovar) {
         decide('rejeitada');
+        if (p.tipo === 'regua' && p.cobrancaId) E.pv.rejeitarMarco(p.cobrancaId, { userId: session.get().userId, motivo });
         ledger.append({ actor: human, acao: 'proposta.rejeitada', entidade: ent, resumo: `Mesa rejeitou a proposta: ${p.resumo}${motivo ? ' (' + motivo + ')' : ''}`, classe: p.classe, detalhe: { propostaId: p.id, motivo } });
         ui.toast('Proposta rejeitada', { type: 'info', text: 'Registrado na trilha com o motivo.' });
         return;
@@ -273,8 +274,8 @@
         ledger.append({ actor: human, acao: 'kyc.pendencia', entidade: { kind: 'org', id: ent.id }, resumo: `Mesa manteve ${orgName(ent.id)} em pendência até receber os documentos`, classe: 'R1' });
         decide('aprovada');
       } else if (p.tipo === 'regua') {
-        notify.send({ to: { orgId: ent.id }, tipo: 'alerta', titulo: 'Lembrete de vencimento', corpo: 'Há títulos vencidos vinculados a operações na Cedy. Regularize para evitar regresso.', link: '/sacado/pagamentos' });
-        ledger.append({ actor: human, acao: 'cobranca.regua_enviada', entidade: ent, resumo: 'Mesa executou a régua de cobrança para ' + orgName(ent.id), classe: 'R1' });
+        const r = E.pv.executarMarco(p.cobrancaId, { userId: session.get().userId });
+        if (!r.ok) { decide('expirada'); ui.toast('Proposta sem efeito', { type: 'warn', text: r.erro + '. A proposta foi encerrada.' }); return; }
         decide('auto');
       } else {
         decide('aprovada');
@@ -390,7 +391,7 @@
     const rel = ledger.all().filter((x) => x.id !== e.id && e.entidade && x.entidade && x.entidade.kind === e.entidade.kind && x.entidade.id === e.entidade.id).sort((a, b) => b.ts - a.ts).slice(0, 8);
     const json = JSON.stringify(e, null, 2);
     const corpo = h('div.stack',
-      h('div.row', ui.badge('#' + e.seq, 'neutral'), ui.badge(e.acao, 'blue'), classeBadge(e.classe), h('small.muted', `${fmt.datetime(e.ts)} (${fmt.rel(e.ts)})`)),
+      h('div.row', ui.badge('#' + e.seq, 'neutral'), ui.badge(e.acao, 'blue'), classeBadge(e.classe), h('small.muted', `${fmt.datetime(e.ts)} (${fmt.relSimples(e.ts)})`)),
       ui.card({ title: 'Resumo' }, h('div.stack.tight', h('p', e.resumo), ui.kv([['Ator', `${e.actor.nome} (${F.actorLabel(e.actor)})`], ['Entidade', e.entidade ? h('span', ((KIND_OPTS.find((k) => k[0] === e.entidade.kind) || [0, e.entidade.kind])[1]) + ' ', entidadeLink(e.entidade)) : '—'], ['Hash', h('span.mono.small.op2-hash', e.hash)], ['Hash anterior', h('span.mono.small.op2-hash', e.prev)]]))),
       ui.card({ title: 'Snapshot da tela', subtitle: 'O que a pessoa viu ao decidir', actions: [ui.btn('Copiar JSON', { variant: 'ghost', size: 'sm', icon: 'copy', onclick: () => copiar(json) })] },
         h('div.stack.tight', e.snapshot ? F.snapshotView(e.snapshot) : h('p.muted.small', 'Sem snapshot registrado para esta entrada.'), h('div.small.strong', 'JSON da entrada'), h('pre.op2-json', json))),
@@ -461,7 +462,7 @@
   function volumeCell(o) {
     if (o.kind === 'cedente') { const lar = E.lar(o.id); return lar ? h('div.cell-main', h('strong.num.nowrap', fmt.brl(lar.disponivel, { round: true }) + ' livres'), h('small.nowrap', `LAR ${fmt.brl(lar.limite, { round: true })} · ${lar.fase}${o.larManual != null ? ' (manual)' : ''}`)) : h('span.muted', '—'); }
     if (o.kind === 'financiador') { const exp = E.exposicaoFin(o.id); const lim = (o.politica && o.politica.limiteTotal) || 0; return h('div.cell-main', h('strong.num.nowrap', fmt.brl(exp, { round: true })), h('small.nowrap', lim ? 'de ' + fmt.brl(lim, { round: true }) + ' de limite' : 'sem limite total')); }
-    if (o.kind === 'sacado') { const ab = C.sum(db.where('titulos', (t) => t.sacadoId === o.id && ['cedido', 'em_operacao', 'vencido'].includes(t.status)), (t) => t.valor); return h('div.cell-main', h('strong.num.nowrap', fmt.brl(ab, { round: true }) + ' em aberto'), h('small', h('span', 'Rating ', F.ratingBadge(o.rating)))); }
+    if (o.kind === 'sacado') { const ab = C.sum(db.where('titulos', (t) => t.sacadoId === o.id && ['cedido', 'em_operacao', 'vencido'].includes(t.status)), (t) => t.valor); return h('div.cell-main', h('strong.num.nowrap', fmt.brl(ab, { round: true }) + ' em aberto'), h('small', F.ratingBadge(o, { perfil: 'ops' }))); }
     const at = db.where('convites', (c) => c.origId === o.id && c.status === 'ativo').length;
     return h('div.cell-main', h('strong.nowrap', fmt.plural(at, 'indicado ativo', 'indicados ativos')), h('small.nowrap', fmt.plural(db.where('convites', (c) => c.origId === o.id).length, 'convite', 'convites') + ' no total'));
   }
@@ -518,7 +519,7 @@
     }
     ctx.onCleanup(C.store.on(['orgs', 'operacoes', 'titulos', 'kyc'], () => { if (corpo.isConnected) draw(); }));
     draw();
-    const badges = () => { const kyc = db.get('kyc', 'kyc-' + o.id); return h('div.row', ui.status('org', o.status), o.rating ? F.ratingBadge(o.rating) : null, kyc ? ui.status('kyc', kyc.status) : null, o.restricao ? ui.badge('Restrição: ' + o.restricao, 'red') : null, o.motivoSuspensao ? ui.badge('Motivo: ' + o.motivoSuspensao, 'red') : null); };
+    const badges = () => { const kyc = db.get('kyc', 'kyc-' + o.id); return h('div.row', ui.status('org', o.status), o.kind === 'sacado' ? F.ratingBadge(o, { perfil: 'ops' }) : null, kyc ? ui.status('kyc', kyc.status) : null, o.restricao ? ui.badge('Restrição: ' + o.restricao, 'red') : null, o.motivoSuspensao ? ui.badge('Motivo: ' + o.motivoSuspensao, 'red') : null); };
     return h('div.stack.ops-page',
       ui.pageHeader({ back: '/ops/empresas', eyebrow: KIND_LABEL[o.kind] || o.kind, title: o.fantasia || o.nome, subtitle: `${o.nome} · CNPJ ${fmt.cnpj(o.cnpj)}`, actions: [menuEmpresa(o)] }),
       ui.live(['orgs', 'kyc'], badges),
@@ -611,8 +612,10 @@
       return h('div.stack',
         kpis(ui.kpi({ label: 'Limite disponível (LAR)', display: lar ? fmt.brl(lar.disponivel, { round: true }) : '—', icon: 'gauge', tone: 'blue', hint: lar ? `de ${fmt.brl(lar.limite, { round: true })} · ${lar.fase}` : '' }),
           ui.kpi({ label: 'Volume antecipado', display: fmt.brl(C.sum(ops, (x) => x.face), { round: true }), icon: 'banknote', tone: 'teal', hint: fmt.plural(ops.length, 'operação em andamento', 'operações em andamento') }),
-          ui.kpi({ label: 'Títulos disponíveis', display: fmt.num(db.where('titulos', (t) => t.orgId === o.id && t.status === 'disponivel').length), icon: 'receipt-text', tone: 'green', hint: 'prontos para antecipar' }),
+          ui.kpi({ label: 'Títulos disponíveis', display: fmt.num(db.where('titulos', (t) => t.orgId === o.id && E.tituloOfertavel(t)).length), icon: 'receipt-text', tone: 'green', hint: 'prontos para antecipar' }),
           ui.kpi({ label: 'Score Cedy', display: o.scoreCedy ? String(o.scoreCedy) : '—', icon: 'star', tone: 'amber', hint: o.scoreCedy ? 'de 0 a 1.000' : 'em formação' })),
+        C.pvUI.empresaRestricao(o),
+        repCard(o),
         ui.card({ title: 'Cadastro' }, ui.kv([['Razão social', o.nome], ['CNPJ', fmt.cnpj(o.cnpj)], ['Cidade', (o.cidade || '—') + (o.uf ? '/' + o.uf : '')], ['Setor', o.setor || '—'], ['Porte', o.porte || '—'], ['Cliente desde', o.ativoDesde ? fmt.date(o.ativoDesde) : '—'], ['Limite manual', o.larManual ? fmt.brl(o.larManual) : 'automático'], o.motivoSuspensao && ['Motivo da suspensão', o.motivoSuspensao]], { cols: 2 })));
     }
     if (o.kind === 'financiador') {
@@ -622,13 +625,14 @@
           ui.kpi({ label: 'Limite total', display: fmt.brl((o.politica && o.politica.limiteTotal) || 0, { round: true }), icon: 'gauge', tone: 'blue' }),
           ui.kpi({ label: 'Operações', display: fmt.num(ops.length), icon: 'repeat', tone: 'green' }),
           ui.kpi({ label: 'Taxa mínima', display: fmt.taxa((o.politica && o.politica.taxaMinima) || 0), icon: 'percent', tone: 'amber' })),
+        repCard(o),
         ui.card({ title: 'Cadastro e regulação' }, ui.kv([['Razão social', o.nome], ['CNPJ', fmt.cnpj(o.cnpj)], ['Tipo', o.tipo || '—'], ['Regulação', o.regulacao || '—']], { cols: 2 })));
     }
     if (o.kind === 'sacado') {
       const ab = C.sum(titulosDaEmpresa(o).filter((t) => ['cedido', 'em_operacao', 'vencido'].includes(t.status)), (t) => t.valor);
       return h('div.stack',
         kpis(ui.kpi({ label: 'Títulos em aberto', display: fmt.brl(ab, { round: true }), icon: 'receipt-text', tone: 'amber' }),
-          ui.kpi({ label: 'Rating', display: o.rating || '—', icon: 'star', tone: 'teal' }),
+          ui.kpi({ label: 'Rating (informativo)', display: E.rating.notaPara(o.id, { perfil: 'ops' }).nota || '—', icon: 'star', tone: 'teal', hint: 'Cedy · ' + (E.rating.notaPara(o.id, { perfil: 'ops' }).expirada ? 'expirada' : 'vigente'), onclick: () => C.chk.ratingDrawer(o, { perfil: 'ops' }) }),
           ui.kpi({ label: 'Pagamento médio', display: fmt.plural(o.pagamentoMedioDias || 0, 'dia', 'dias'), icon: 'clock', tone: 'blue' }),
           ui.kpi({ label: 'Restrição', display: o.restricao ? 'Sim' : 'Não', icon: 'ban', tone: o.restricao ? 'red' : 'green' })),
         o.restricao ? ui.callout({ tone: 'error', title: 'Sacado com restrição', text: o.restricao + '. Os títulos deste sacado são recusados na validação.' }) : null,
@@ -743,7 +747,7 @@
       const prs = db.where('premiacoes', (p) => p.origId === o.id).sort((a, b) => (a.competencia < b.competencia ? 1 : -1));
       return h('div.stack', card('Premiações', prs, [ui.btn('Ver faturamento', { variant: 'ghost', size: 'sm', route: '/ops/faturamento' })], [
         { key: 'c', label: 'Competência', mobile: 'primary', render: (x) => fmt.monthLong(x.competencia) },
-        { key: 'i', label: 'Indicado', mobile: 'hide', render: (x) => orgName(x.cedenteId) },
+        { key: 'i', label: 'Indicado', mobile: 'hide', render: (x) => (x.cedenteId ? orgName(x.cedenteId) : 'sem operação paga') },
         { key: 't', label: 'Total', align: 'right', render: (x) => h('span.num', fmt.brl(x.total)) },
         { key: 's', label: 'Situação', render: (x) => ui.status('premio', x.status) },
       ], 'Sem premiações.'));
@@ -793,7 +797,7 @@
         ui.kpi({ label: 'Líquido ao cedente', display: op.liquido ? fmt.brl(op.liquido, { round: true }) : 'em leilão', icon: 'wallet', tone: 'teal', hint: op.taxaFinal ? 'taxa ' + fmt.taxa(op.taxaFinal) : '' }),
         ui.kpi({ label: 'TS da Cedy', display: op.ts !== undefined ? fmt.brl(op.ts) : 'a definir', icon: 'percent', tone: 'green', hint: op.tsPct ? `${op.tsPct}% do spread${op.tsNoPiso ? ' (piso)' : ''}` : '' }),
         ui.kpi({ label: 'Regresso', display: op.regresso ? 'Com regresso' : 'Sem regresso', icon: 'shield-check', tone: op.regresso ? 'teal' : 'amber' })),
-      opLances(op, false), opContrato(op), opLiquidacao(op), opTrilha(op),
+      opCessaoMesa(op), opLances(op, false), opContrato(op), opLiquidacao(op), opTrilha(op),
       h('div.row', ui.btn('Abrir empresa do cedente', { variant: 'secondary', icon: 'building-2', route: '/ops/empresas/' + op.cedenteId }), fin ? ui.btn('Abrir financiador', { variant: 'ghost', icon: 'landmark', route: '/ops/empresas/' + fin.id }) : null));
   }
 
@@ -804,8 +808,8 @@
     Ops.drawer({ title: 'Operação ' + op.id, subtitle: ui.statusLabel('operacao', op.status) + ' · identidades reveladas à Mesa', icon: 'repeat', size: 'lg',
       body: h('div.stack',
         h('div.row', ui.status('operacao', op.status), op.regresso ? ui.badge('Com regresso', 'teal') : ui.badge('Sem regresso', 'amber'), ui.badge(F.prod(op.produto), 'blue')),
-        ui.card({ title: 'Termos' }, ui.kv([['Cedente', F.orgCell(ced)], ['Financiador', fin ? F.orgCell(fin) : 'Em leilão (anônimo fora da Mesa)'], ['Valor de face', fmt.brl(op.face)], ['Taxa final', op.taxaFinal ? fmt.taxa(op.taxaFinal) : '—'], ['Líquido', op.liquido ? fmt.brl(op.liquido) : '—'], ['TS', op.ts !== undefined ? `${fmt.brl(op.ts)} (${op.tsPct}% do spread)` : '—'], ['Pagamento até', op.pagamentoLimite ? fmt.datetime(op.pagamentoLimite) : '—'], ['Títulos', `${op.nTitulos} · prazo médio de ${op.prazoMedio || '—'} dias`]], { cols: 2 })),
-        opLances(op, true), opContrato(op), opLiquidacao(op), opTrilha(op),
+        ui.card({ title: 'Termos' }, ui.kv([['Cedente', F.orgCell(ced)], ['Financiador', fin ? F.orgCell(fin) : 'Em leilão (anônimo fora da Mesa)'], ['Valor de face', fmt.brl(op.face)], ['Taxa final', op.taxaFinal ? fmt.taxa(op.taxaFinal) : '—'], ['Líquido', op.liquido ? fmt.brl(op.liquido) : '—'], ['TS', op.ts !== undefined ? `${fmt.brl(op.ts)} (${op.tsPct}% do spread)` : '—'], op.status === 'cessao' ? ['Pagamento', 'o limite nasce na 2ª assinatura'] : ['Pagamento até', op.pagamentoLimite ? fmt.datetime(op.pagamentoLimite) : '—'], ['Títulos', `${op.nTitulos} · prazo médio de ${op.prazoMedio || '—'} dias`]], { cols: 2 })),
+        opCessaoMesa(op), opLances(op, true), opContrato(op), opLiquidacao(op), opTrilha(op),
         ui.btn('Abrir empresa do cedente', { variant: 'secondary', icon: 'building-2', onclick: () => C.router.go('/ops/empresas/' + op.cedenteId) })) });
   }
 
@@ -823,8 +827,8 @@
 
   function pgFaturamento(ctx) {
     const comps = competencias();
-    let comp = (ctx.query.comp && comps.includes(ctx.query.comp)) ? ctx.query.comp : comps[0];
-    let aba = 'faturas';
+    let comp = (ctx.query.comp && comps.includes(ctx.query.comp)) ? ctx.query.comp : (ctx.query.aba === 'premios' ? (comps.find((c) => db.where('premiacoes', (p) => p.competencia === c).length) || comps[0]) : comps[0]);
+    let aba = ['faturas', 'premios', 'receita'].includes(ctx.query.aba) ? ctx.query.aba : 'faturas';
     const corpo = h('div'); const prev = h('div');
     const sel = ui.select({ options: comps.map((c) => ({ value: c, label: fmt.monthLong(c) })), value: comp, aria: 'Competência', onChange: (v) => { comp = v; draw(); } });
     const abas = ui.tabs({ value: aba, items: [{ id: 'faturas', label: 'Faturas de TS' }, { id: 'premios', label: 'Premiações' }, { id: 'receita', label: 'Receita' }], onChange: (v) => { aba = v; draw(); } });
@@ -832,13 +836,13 @@
       C.mount(prev, previewApuracao(comp));
       C.mount(corpo, aba === 'faturas' ? fatFaturas(comp) : aba === 'premios' ? fatPremios(comp) : fatReceita());
     }
-    ctx.onCleanup(C.store.on(['faturas', 'premiacoes', 'operacoes'], () => { if (corpo.isConnected) draw(); }));
+    ctx.onCleanup(C.store.on(['faturas', 'premiacoes', 'operacoes', 'contestacoes', 'kyc'], () => { if (corpo.isConnected) draw(); }));
     draw();
     return h('div.stack.ops-page',
       ui.pageHeader({ eyebrow: 'Mesa Cedy · financeiro', title: 'Faturamento e premiações', subtitle: 'A TS do financiador e a premiação do originador, apuradas por competência.',
         actions: [ui.btn('Rodar apuração', Object.assign({ variant: 'primary', icon: 'calculator', onclick: () => rodarApuracao(comp) }, permBtn('ops.faturar')))] }),
       ui.card({ title: 'Fechamento mensal', subtitle: 'A apuração é idempotente: meses já apurados não geram duplicatas.' },
-        h('div.stack.tight', h('div.op2-comp', h('span.small.muted', 'Competência'), sel), prev, h('small.muted', `Relatório no 5º dia útil, contestação em 10 dias, pagamento no dia 20, mínimo de ${fmt.brl(100)}.`))),
+        h('div.stack.tight', h('div.op2-comp', h('span.small.muted', 'Competência'), sel), prev, h('small.muted', `O relógio apura sozinho cada mês que termina (mês sem operação paga gera linha zerada). Relatório no 5º dia útil, contestação em 10 dias, pagamento no dia 20, mínimo de ${fmt.brl(E.par.get('cfg.premiacaoMinima'))}. Aprovação e pagamento são sempre humanos.`))),
       abas, corpo);
   }
 
@@ -857,8 +861,8 @@
     if (!okc) return;
     const r = E.fecharMes(comp, { userId: session.get().userId });
     if (!r.ok) { ui.toast('A apuração falhou', { type: 'error', text: r.erro }); return; }
-    if (!r.faturas && !r.premiacoes) { ui.toast('Nada a gerar', { type: 'info', text: `${fmt.monthLong(comp)} já foi apurado ou não tem operações pagas.` }); return; }
-    ui.toast('Competência apurada', { type: 'success', text: `${fmt.monthLong(comp)}: ${fmt.plural(r.faturas, 'fatura', 'faturas')} e ${fmt.plural(r.premiacoes, 'premiação', 'premiações')}.` });
+    if (!r.faturas && !r.premiacoes && !r.zeradas) { ui.toast('Nada a gerar', { type: 'info', text: `${fmt.monthLong(comp)} já foi apurado ou não tem operações pagas.` }); return; }
+    ui.toast('Competência apurada', { type: 'success', text: `${fmt.monthLong(comp)}: ${fmt.plural(r.faturas, 'fatura', 'faturas')}, ${fmt.plural(r.premiacoes, 'premiação', 'premiações')}${r.zeradas ? ` e ${fmt.plural(r.zeradas, 'linha zerada', 'linhas zeradas')}` : ''}.` });
   }
 
   function fatFaturas(comp) {
@@ -927,23 +931,65 @@
     });
   }
 
+  /** Fila "Devidas" (decisão 8): apuradas com relatório já liberado aguardando aprovação e aprovadas com pagamento vencido aguardando pagamento. */
+  function devidasCard() {
+    const dev = E.premiacoesDevidas();
+    const sem = !C.can('ops.faturar');
+    const linhas = dev.aprovar.map((p) => ({ p, fila: 'aprovar' })).concat(dev.pagar.map((p) => ({ p, fila: 'pagar' })));
+    const sub = linhas.length ? [dev.aprovar.length ? fmt.plural(dev.aprovar.length, 'aguarda aprovação', 'aguardam aprovação') : null, dev.pagar.length ? fmt.plural(dev.pagar.length, 'aguarda pagamento', 'aguardam pagamento') : null].filter(Boolean).join(' · ') : 'Nada devido: tudo aprovado e pago dentro da data.';
+    return ui.card({ title: 'Devidas', subtitle: sub, actions: linhas.length ? [ui.badge(String(linhas.length), 'amber')] : null },
+      linhas.length ? ui.table({ rows: linhas, rowKey: (r) => r.p.id, columns: [
+        { key: 'orig', label: 'Originador', mobile: 'primary', render: (r) => h('div.cell-main', h('strong', orgName(r.p.origId)), h('small', fmt.monthLong(r.p.competencia) + (r.p.cedenteId ? ' · ' + orgName(r.p.cedenteId) : ''))) },
+        { key: 'tot', label: 'Total', align: 'right', render: (r) => h('strong.num', fmt.brl(r.p.total)) },
+        { key: 'fila', label: 'Falta', render: (r) => (r.fila === 'aprovar' ? ui.badge('Aprovar', 'blue', { dot: true }) : ui.badge('Pagar', 'amber', { dot: true })) },
+        { key: 'desde', label: 'Devida desde', mobile: 'hide', render: (r) => { const d = r.fila === 'aprovar' ? r.p.relatorioEm : r.p.pagamentoEm; return h('div', h('span.nowrap', fmt.date(d)), h('div.small.muted', 'há ' + fmt.dur(now() - d))); } },
+        { key: 'ret', label: 'Retenção', mobile: 'hide', render: (r) => { const rt = E.premiacaoRetencao(r.p); return rt ? ui.badge('Retida até aprovação do cadastro', 'amber', { title: rt.motivo }) : h('small.muted', '—'); } },
+        { key: 'ac', label: '', align: 'right', render: (r) => (r.fila === 'aprovar'
+          ? ui.btn('Aprovar', Object.assign({ size: 'sm', variant: 'primary', icon: 'check', onclick: () => premioAprovar(r.p) }, sem ? { disabled: true, title: C.cannotMsg('ops.faturar') } : {}))
+          : ui.btn('Marcar como paga', Object.assign({ size: 'sm', variant: 'primary', icon: 'banknote', onclick: () => premioPagar(r.p) }, sem ? { disabled: true, title: C.cannotMsg('ops.faturar') } : {}))) },
+      ] }) : ui.empty({ icon: 'circle-check', title: 'Sem premiações devidas', text: 'Aprovações e pagamentos em dia.' }));
+  }
+  /** Contestações de premiação em análise, com prazo da Mesa, responsável e atalhos (decisão 9). */
+  function contestacoesCard() {
+    const cts = db.where('contestacoes', (c) => c.status === 'em_analise').sort((a, b) => (a.slaAte || 0) - (b.slaAte || 0));
+    if (!cts.length) return null;
+    const sem = !C.can('ops.faturar');
+    return ui.card({ title: 'Contestações em análise', subtitle: `Prazo da Mesa: ${E.par.get('premiacao.contestacaoSlaDiasUteis')} dias úteis da abertura. Estourado, o alerta sobe para a Visão geral e o originador é avisado.`, actions: [ui.badge(String(cts.length), E.contestacoesVencidas().length ? 'red' : 'blue')] },
+      ui.table({ rows: cts, rowKey: (c) => c.id, columns: [
+        { key: 'orig', label: 'Originador', mobile: 'primary', render: (c) => { const p = db.get('premiacoes', c.premiacaoId); return h('div.cell-main', h('strong', orgName(c.origId)), h('small', p ? fmt.monthLong(p.competencia) + ' · ' + fmt.brl(p.total) : '')); } },
+        { key: 'mot', label: 'Motivo', mobile: 'hide', render: (c) => h('span.small.ops-clamp', { title: c.motivo }, c.motivo) },
+        { key: 'sla', label: 'Prazo', render: (c) => (c.slaAte ? ui.countdown(c.slaAte, { prefix: 'até ' + fmt.date(c.slaAte) + ' · ', endLabel: 'prazo vencido em ' + fmt.date(c.slaAte) }) : h('small.muted', 'sem prazo')) },
+        { key: 'resp', label: 'Responsável', mobile: 'hide', render: (c) => (c.responsavelId ? h('span.small', (db.get('users', c.responsavelId) || {}).nome || '—') : h('small.muted', 'sem responsável')) },
+        { key: 'ac', label: '', align: 'right', render: (c) => h('div.row.nowrap', c.responsavelId ? null : ui.btn('Assumir', Object.assign({ size: 'sm', icon: 'user-check', onclick: () => assumirContestacao(c) }, sem ? { disabled: true, title: C.cannotMsg('ops.faturar') } : {})),
+          ui.btn('Resolver', Object.assign({ size: 'sm', variant: 'primary', icon: 'scale', onclick: () => { const p = db.get('premiacoes', c.premiacaoId); if (p) resolverContestacao(p, c); } }, sem ? { disabled: true, title: C.cannotMsg('ops.faturar') } : {}))) },
+      ] }));
+  }
+  function assumirContestacao(c) {
+    if (!need('ops.faturar')) return;
+    const r = E.assumirContestacao(c.id, { userId: session.get().userId });
+    if (!r.ok) { ui.toast('Não foi possível assumir', { type: 'error', text: r.erro }); return; }
+    ui.toast('Contestação assumida', { type: 'success', text: `Você responde por ela até ${fmt.date(c.slaAte)}.` });
+  }
+
   function fatPremios(comp) {
     const prs = db.where('premiacoes', (p) => p.competencia === comp).sort((a, b) => b.total - a.total);
-    const regras = ui.callout({ tone: 'info', title: 'Regras da premiação', text: `10% de indicação por 24 meses desde a 1ª operação paga e 30% de gestão com cedente ativo (1 operação em 90 dias). Relatório no 5º dia útil, contestação em até 10 dias, mínimo de ${fmt.brl(100)} para pagar, pagamento no dia 20.` });
-    if (!prs.length) return h('div.stack', regras, ui.empty({ icon: 'award', title: 'Sem premiações nesta competência', text: 'Rode a apuração para gerar as premiações dos originadores.' }));
+    const min = E.par.get('cfg.premiacaoMinima');
+    const regras = ui.callout({ tone: 'info', title: 'Regras da premiação', text: `10% de indicação por 24 meses desde a 1ª operação paga e 30% de gestão com cedente ativo (1 operação em 90 dias). Relatório no 5º dia útil, contestação em até 10 dias, mínimo de ${fmt.brl(min)} para pagar, pagamento no dia 20. Originador com cadastro (KYC) não aprovado tem a premiação apurada, mas o pagamento fica retido.` });
+    const topo = [devidasCard(), contestacoesCard()].filter(Boolean);
+    if (!prs.length) return h('div.stack', ...topo, regras, ui.empty({ icon: 'award', title: 'Sem premiações nesta competência', text: 'O relógio apura o mês quando ele termina; também dá para rodar a apuração acima.' }));
     const exportar = ui.btn('Exportar CSV', { variant: 'secondary', size: 'sm', icon: 'download', onclick: () => {
-      download('premiacoes-' + comp + '.csv', ['originador,indicado,competencia,base_ts,indicacao,gestao,total,situacao'].concat(prs.map((p) => [csvCell(orgName(p.origId)), csvCell(orgName(p.cedenteId)), p.competencia, p.baseTS, p.indicacao, p.gestao, p.total, p.status].join(','))).join('\n'), 'text/csv;charset=utf-8');
+      download('premiacoes-' + comp + '.csv', ['originador,indicado,competencia,base_ts,indicacao,gestao,total,situacao'].concat(prs.map((p) => [csvCell(orgName(p.origId)), csvCell(p.cedenteId ? orgName(p.cedenteId) : ''), p.competencia, p.baseTS, p.indicacao, p.gestao, p.total, p.status].join(','))).join('\n'), 'text/csv;charset=utf-8');
       ui.toast('Exportação pronta', { type: 'success', text: fmt.plural(prs.length, 'premiação', 'premiações') + ' em CSV.' });
     } });
-    return h('div.stack', regras, h('div.stack.tight', h('div.row.between', h('span.small.muted', `${fmt.plural(prs.length, 'premiação apurada', 'premiações apuradas')} em ${fmt.monthLong(comp)}`), exportar),
+    return h('div.stack', ...topo, regras, h('div.stack.tight', h('div.row.between', h('span.small.muted', `${fmt.plural(prs.length, 'premiação apurada', 'premiações apuradas')} em ${fmt.monthLong(comp)}`), exportar),
       ui.table({ rows: prs, rowKey: (r) => r.id,
         columns: [
-          { key: 'orig', label: 'Originador', mobile: 'primary', render: (p) => h('div.cell-main', h('strong', orgName(p.origId)), h('small', 'indicado: ' + orgName(p.cedenteId))) },
+          { key: 'orig', label: 'Originador', mobile: 'primary', render: (p) => h('div.cell-main', h('strong', orgName(p.origId)), h('small', p.cedenteId ? 'indicado: ' + orgName(p.cedenteId) : 'sem operação paga dos indicados')) },
           { key: 'base', label: 'Base de TS', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.baseTS)) },
           { key: 'ind', label: 'Indicação (10%)', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.indicacao)) },
           { key: 'ges', label: 'Gestão (30%)', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.gestao)) },
           { key: 'tot', label: 'Total', align: 'right', render: (p) => h('strong.num', fmt.brl(p.total)) },
-          { key: 'st', label: 'Situação', render: (p) => ui.status('premio', p.status) },
+          { key: 'st', label: 'Situação', render: (p) => { const rt = E.premiacaoRetencao(p); return h('div.row.nowrap', ui.status('premio', p.status), rt ? ui.badge('Retida até aprovação do cadastro', 'amber', { title: rt.motivo }) : null); } },
           { key: 'ac', label: '', render: (p) => ui.moreMenu(premioMenu(p), { label: 'Ações da premiação' }) },
         ] })));
   }
@@ -952,8 +998,12 @@
     const itens = [];
     const sem = !C.can('ops.faturar');
     const dica = sem ? C.cannotMsg('ops.faturar') : null;
-    if (p.status === 'em_contestacao') { const ct = db.where('contestacoes', (c) => c.premiacaoId === p.id && c.status !== 'resolvida')[0]; itens.push({ label: 'Resolver contestação', icon: 'scale', disabled: sem, hint: dica, onclick: () => resolverContestacao(p, ct) }); }
-    if (['apurado'].includes(p.status) && p.total >= 100) itens.push({ label: 'Aprovar', icon: 'check', disabled: sem, hint: dica, onclick: () => premioAprovar(p) });
+    if (p.status === 'em_contestacao') {
+      const ct = db.where('contestacoes', (c) => c.premiacaoId === p.id && c.status !== 'resolvida')[0];
+      if (ct && !ct.responsavelId) itens.push({ label: 'Assumir contestação', icon: 'user-check', disabled: sem, hint: dica, onclick: () => assumirContestacao(ct) });
+      itens.push({ label: 'Resolver contestação', icon: 'scale', disabled: sem, hint: dica, onclick: () => resolverContestacao(p, ct) });
+    }
+    if (['apurado'].includes(p.status) && p.total >= E.par.get('cfg.premiacaoMinima')) itens.push({ label: 'Aprovar', icon: 'check', disabled: sem, hint: dica, onclick: () => premioAprovar(p) });
     if (p.status === 'aprovado') itens.push({ label: 'Marcar como paga', icon: 'banknote', disabled: sem, hint: dica, onclick: () => premioPagar(p) });
     itens.push({ label: 'Ver originador', icon: 'handshake', onclick: () => C.router.go('/ops/empresas/' + p.origId) });
     return itens;
@@ -966,6 +1016,12 @@
   }
   async function premioPagar(p) {
     if (!need('ops.faturar')) return;
+    const ret = E.premiacaoRetencao(p);
+    if (ret) {
+      if (!p.retencao) E.pagarPremiacoes([p.id], { userId: session.get().userId });
+      ui.toast('Pagamento retido', { type: 'warn', text: `${orgName(p.origId)}: retida até aprovação do cadastro (KYC). A premiação segue apurada e aprovada; o pagamento sai quando a Mesa aprovar o cadastro.` });
+      return;
+    }
     await Ops.solicitarOuAplicar({
       tipo: 'premiacao_pagar', titulo: `Pagar premiação de ${orgName(p.origId)} (${fmt.brl(p.total)})`,
       resumo: `Pagar ${fmt.brl(p.total)} a ${orgName(p.origId)}, competência ${fmt.monthLong(p.competencia)}. O pagamento sai no dia 20.`,
@@ -973,7 +1029,8 @@
       entidade: { kind: 'premiacao', id: p.id }, acaoDireto: 'premiacao.aplicado_direto',
       resumoDireto: `Mesa pagou ${fmt.brl(p.total)} a ${orgName(p.origId)} (competência ${p.competencia}) com aplicação direta`,
       aplicar: (motivo) => {
-        db.patch('premiacoes', p.id, { status: 'pago', pagoEm: now() });
+        const r = E.pagarPremiacoes([p.id], { userId: session.get().userId });
+        if (!r.ok || !r.pagas.length) { ui.toast('Pagamento retido', { type: 'warn', text: 'Retida até aprovação do cadastro (KYC) do originador.' }); return; }
         ledger.append({ actor: me(), acao: 'premiacao.paga', entidade: { kind: 'premiacao', id: p.id }, resumo: `Mesa pagou ${fmt.brl(p.total)} a ${orgName(p.origId)} (competência ${p.competencia})`, classe: 'R3', detalhe: { motivo } });
         notify.send({ to: { orgId: p.origId }, tipo: 'sucesso', titulo: 'Premiação paga', corpo: `${fmt.brl(p.total)} · competência ${p.competencia}`, link: '/originador/premiacao' });
         ui.toast('Premiação paga', { type: 'success', text: fmt.brl(p.total) });
@@ -991,7 +1048,7 @@
         const n = String(nota.value).trim();
         if (!n) { campo.setError('Registre a nota da decisão.'); return; }
         db.batch(() => {
-          if (ct) db.patch('contestacoes', ct.id, { status: 'resolvida', resolvidaEm: now(), decisao: decisao.value, nota: n });
+          if (ct) db.patch('contestacoes', ct.id, { status: 'resolvida', resolvidaEm: now(), resolvidaPor: session.get().userId, responsavelId: ct.responsavelId || session.get().userId, decisao: decisao.value, nota: n });
           db.patch('premiacoes', p.id, { status: 'aprovado', aprovadoEm: now(), aprovadoPor: me().nome });
           ledger.append({ actor: me(), acao: 'contestacao.resolvida', entidade: { kind: 'premiacao', id: p.id }, resumo: `Mesa resolveu a contestação de ${orgName(p.origId)} (${decisao.value === 'manter' ? 'valores mantidos' : 'valores ajustados'}): ${n}`, classe: 'R2', detalhe: { decisao: decisao.value, nota: n } });
           notify.send({ to: { orgId: p.origId }, tipo: 'sucesso', titulo: 'Contestação resolvida', corpo: n, link: '/originador/premiacao' });
@@ -1166,7 +1223,7 @@
     const corpo = h('div.stack',
       ro ? ui.callout({ tone: 'warn', title: 'Somente leitura', text: 'O perfil operador vê os parâmetros. As mudanças são feitas pela Mesa admin (Juliana Prado).' }) : null,
       secao('Parâmetros de mercado', 'Entram no cálculo de preço e do leilão',
-        h('div.op2-grid', num('SELIC ao ano', 'selicAa', { suffix: '% a.a.', min: 0, max: 60, hint: 'Muda o spread e a TS simulada na hora.' }), num('Passo mínimo de lance', 'passoMinLance', { suffix: '% a.m.', min: 0.01, hint: 'O leilão reverso só aceita lance menor que o melhor menos este passo.' }), num('Firmeza da oferta', 'firmezaHoras', { suffix: 'horas', min: 1, max: 72, hint: 'Uma oferta firme só pode ser retirada depois deste prazo.' }), num('Validade padrão', 'validadePadraoH', { suffix: 'horas', min: 1, max: 168, hint: 'Sugestão de validade na publicação. [INFERÊNCIA]' }))),
+        h('div.op2-grid', num('SELIC ao ano', 'selicAa', { suffix: '% a.a.', min: 0, max: 60, hint: 'Econômico: vale a partir do próximo dia útil, só para novas operações, com dois Superadmins.' }), num('Passo mínimo de lance', 'passoMinLance', { suffix: '% a.m.', min: 0.01, hint: 'O leilão reverso só aceita lance menor que o melhor menos este passo. Econômico.' }), num('Firmeza da oferta', 'firmezaHoras', { suffix: 'horas', min: 1, max: 72, hint: 'Uma oferta firme só pode ser retirada depois deste prazo. Econômico.' }), num('Validade padrão', 'validadePadraoH', { suffix: 'horas', min: 1, max: 168, hint: 'Sugestão de validade na publicação. [INFERÊNCIA]' }))),
       secao('Janelas e cortes', 'Horário de validação e cortes de aceite e de pagamento',
         h('div.op2-grid', timeField('Início da validação', String(draft.horarioIni).padStart(2, '0') + ':00', (v) => { draft.horarioIni = Number(v.split(':')[0]); }, ro), timeField('Fim da validação', String(draft.horarioFim).padStart(2, '0') + ':00', (v) => { draft.horarioFim = Number(v.split(':')[0]); }, ro),
           timeField('Corte de aceite', draft.cutoffAceite, (v) => { draft.cutoffAceite = v; }, ro), timeField('Corte de pagamento', draft.cutoffPagamento, (v) => { draft.cutoffPagamento = v; }, ro))),
@@ -1174,17 +1231,39 @@
         h('div.op2-grid', num('Validação de lote', 'slaValidacaoH', { suffix: 'h úteis', min: 1 }), num('Primeira operação', 'slaPrimeiraOpH', { suffix: 'h úteis', min: 1 }), num('Conciliação', 'slaConcH', { suffix: 'horas', min: 1 }), num('Conciliação com empate', 'slaEmpateH', { suffix: 'horas', min: 1 }), num('Repasse ao financiador', 'repasseDiasUteis', { suffix: 'dias úteis', min: 0, max: 5 }))),
       secao('Tarifas e premiação', 'Valores cobrados e pagos pela plataforma',
         h('div.stack.tight',
-          h('div.op2-grid', din('Taxa de Acesso (por mês)', 'taxaAcessoMensal'), num('Carência da Taxa de Acesso', 'carenciaMeses', { suffix: 'meses', min: 0 }), din('Piso de TS', 'tsPiso'), num('Piso de TS sobre o valor', 'tsPisoPctAm', { suffix: '% a.m.', min: 0 }), num('Tarifa de desistência', 'tarifaDesistencia', { suffix: '% a.m.', min: 0, hint: '[INFERÊNCIA] Multa de 2% mais mora de 1% a.m. pro rata no regresso.' })),
+          h('div.op2-grid', din('Taxa de Acesso (por mês)', 'taxaAcessoMensal'), num('Carência da Taxa de Acesso', 'carenciaMeses', { suffix: 'meses', min: 0 }), din('Piso de TS', 'tsPiso'), num('Piso de TS sobre o valor', 'tsPisoPctAm', { suffix: '% a.m.', min: 0 }), num('Tarifa de desistência', 'tarifaDesistencia', { suffix: '% a.m.', min: 0, hint: 'Multa, mora e prazo de recompra do regresso são parâmetros por programa, organização e operação: veja Parâmetros por nível.' })),
           h('div.op2-grid', num('Premiação de indicação', 'premiacaoIndicacao', { suffix: '% da TS', min: 0, max: 100 }), num('Premiação de gestão', 'premiacaoGestao', { suffix: '% da TS', min: 0, max: 100 }), num('Janela da indicação', 'premiacaoJanelaMeses', { suffix: 'meses', min: 1 }), num('Inatividade do cedente', 'inatividadeDias', { suffix: 'dias', min: 1 }), din('Mínimo para pagar', 'premiacaoMinima')),
           ui.callout({ tone: 'info', text: 'Reajuste anual pelo IPCA todo dia 1º de janeiro. A Taxa de Acesso é isenta no mês com 1 ou mais operações pagas.' }))),
       secao('Calendário de feriados', 'Dias sem expediente para cortes, repasses e SLAs', feriadosSecao(ro)),
       secao('Mesa e mercado simulado', 'Interruptores de demonstração',
         h('div.stack.tight',
-          ui.switch({ checked: draft.mesaSimulada, disabled: ro, label: 'Mesa de Operações simulada', hint: 'Aprova lotes sem erro ao fim do SLA se ninguém decidir antes.', onChange: (v) => { draft.mesaSimulada = v; } }),
+          ui.switch({ checked: draft.mesaSimulada, disabled: ro, label: 'Mesa de Operações simulada (somente demonstração)', hint: 'Aprova lotes sem erro ao fim do SLA se ninguém decidir antes. Desligada por padrão; a autonomia real da Mesa é por faixa, em Autonomia da Mesa.', onChange: (v) => { draft.mesaSimulada = v; } }),
           ui.switch({ checked: mercado.on, disabled: ro, label: 'Mercado simulado dando lances', hint: 'Outros financiadores cobrem as ofertas abertas.', onChange: (v) => { mercado.on = v; } }))),
       secao('Usuários internos e permissões', 'Quem opera a Mesa e o que cada perfil pode fazer', usuariosSecao()),
       secao('Retenção de dados', 'Prazos de guarda (referência)', ui.kv([['Trilha e eventos', '90 dias'], ['Acesso e auditoria', '6 meses']])));
 
+    /* D14: parâmetros econômicos passam pelo motor de parâmetros (vigência futura, dois Superadmins, congelado no aceite). */
+    const ECON_PARAM = { selicAa: 'cfg.selicAa', passoMinLance: 'cfg.passoMinLance', firmezaHoras: 'cfg.firmezaHoras', taxaAcessoMensal: 'cfg.taxaAcessoMensal', carenciaMeses: 'cfg.carenciaMeses', tsPiso: 'cfg.tsPiso', tsPisoPctAm: 'cfg.tsPisoPctAm', tarifaDesistenciaPctAm: 'cfg.tarifaDesistenciaPctAm', premiacaoIndicacao: 'cfg.premiacaoIndicacao', premiacaoGestao: 'cfg.premiacaoGestao', premiacaoJanelaMeses: 'cfg.premiacaoJanelaMeses', inatividadeDias: 'cfg.inatividadeDias', premiacaoMinima: 'cfg.premiacaoMinima' };
+    async function proporEcon(econ, antes) {
+      const chaves = Object.keys(econ);
+      const paraParam = (k, v) => (/^premiacao(Indicacao|Gestao)$/.test(k) ? Math.round(v * 10000) / 100 : v);
+      const antesObj = Object.fromEntries(chaves.map((k) => [ROTULO_CFG[k] || k, valCfg(k, antes[k])]));
+      const depoisObj = Object.fromEntries(chaves.map((k) => [ROTULO_CFG[k] || k, valCfg(k, econ[k])]));
+      let motivo = null;
+      const campo = ui.field({ label: 'Motivo', required: true, hint: 'Mínimo de 10 caracteres. Fica na trilha e na solicitação.' }, (motivo = ui.input({ type: 'textarea', placeholder: 'Ex.: a meta SELIC subiu e a precificação precisa acompanhar' })));
+      const m = Ops.modal({ title: 'Parâmetros econômicos', subtitle: fmt.plural(chaves.length, 'mudança', 'mudanças'), icon: 'stamp', tone: 'red', size: 'md',
+        body: h('div.stack.tight',
+          ui.callout({ tone: 'info', title: 'Vigência futura e dois Superadmins', text: 'Mudança econômica vale a partir do próximo dia útil, só para novas operações, e precisa da assinatura de dois Superadmins distintos. Cada parâmetro vira uma solicitação; as operações já aceitas mantêm os valores do aceite.' }),
+          Ops.diffTable(antesObj, depoisObj), campo),
+        footer: (api) => [ui.btn('Voltar', { variant: 'ghost', onclick: () => api.close(false) }), ui.btn('Enviar solicitações', { variant: 'primary', icon: 'send', onclick: () => { const t = String(motivo.value).trim(); if (t.length < 10) { campo.setError('Escreva ao menos 10 caracteres.'); return; } api.close(t); } })] });
+      const mot = await m.promise; if (!mot) return;
+      const uid = session.get().userId;
+      const res = chaves.map((k) => E.par.propor({ paramId: ECON_PARAM[k], nivel: 'plataforma', valor: paraParam(k, econ[k]), motivo: mot, userId: uid }));
+      const falhas = res.filter((r) => !r.ok);
+      if (falhas.length) ui.toast('Algumas mudanças não foram enviadas', { type: 'error', text: falhas[0].erro });
+      const okn = res.length - falhas.length;
+      if (okn) ui.toast('Solicitações enviadas', { type: 'success', text: `${fmt.plural(okn, 'solicitação', 'solicitações')} em Minhas solicitações. Vale a partir do próximo dia útil, depois de dois Superadmins.`, link: '/ops/solicitacoes' });
+    }
     function salvar() {
       if (!needAdmin()) return;
       const antes = db.cfg();
@@ -1200,7 +1279,11 @@
       if (draft.premiacaoIndicacao / 100 !== antes.premiacaoIndicacao) patch.premiacaoIndicacao = draft.premiacaoIndicacao / 100;
       if (draft.premiacaoGestao / 100 !== antes.premiacaoGestao) patch.premiacaoGestao = draft.premiacaoGestao / 100;
       const mercadoMudou = mercado.on !== C.store.prefs.market;
-      if (!Object.keys(patch).length && !mercadoMudou) { ui.toast('Nada para salvar', { type: 'info', text: 'Nenhum parâmetro mudou.' }); return; }
+      const econ = {}; Object.keys(patch).forEach((k) => { if (ECON_PARAM[k]) { econ[k] = patch[k]; delete patch[k]; } });
+      const temEcon = Object.keys(econ).length > 0;
+      if (!Object.keys(patch).length && !mercadoMudou && !temEcon) { ui.toast('Nada para salvar', { type: 'info', text: 'Nenhum parâmetro mudou.' }); return; }
+      if (temEcon) proporEcon(econ, antes);
+      if (!Object.keys(patch).length && !mercadoMudou) return;
       const linhas = Object.keys(patch).map((k) => ({ k, rot: ROTULO_CFG[k] || k, a: valCfg(k, antes[k]), d: valCfg(k, patch[k]) }));
       if (mercadoMudou) linhas.push({ k: 'mercado', rot: ROTULO_CFG.mercado, a: valCfg('mercado', C.store.prefs.market), d: valCfg('mercado', mercado.on) });
       const nomes = linhas.map((l) => l.rot).join(', ');
@@ -1297,10 +1380,66 @@
       ] }));
   }
 
+  /* ===================== cessões em andamento (D15) ===================== */
+  const FALTA_ROTULO = { cedente: 'Cedente', financiador: 'Financiador', ambos: 'Cedente e financiador', nenhum: 'Ninguém' };
+  /** Reputação da empresa nas cessões: contador por motivo e últimas ocorrências (ficha da empresa). */
+  function repCard(o) {
+    const r = E.reputacaoCessao(o.id);
+    return ui.card({ title: 'Reputação nas cessões', subtitle: 'Cessões que caíram por falta desta empresa (assinatura fora do prazo, desistência, encerramento pelo cedente)' },
+      r.total ? h('div.stack.tight',
+        ui.kv([['Ocorrências', String(r.total)]].concat(Object.entries(r.porMotivo).map(([k, v]) => [E.MOTIVOS_CESSAO[k] || k, String(v)])), { cols: 2 }),
+        h('div.list', r.ultimas.slice(0, 5).map((u) => h('div.list-item', ui.link(u.opId, '/ops/empresas/' + u.opId), h('span.grow.small.muted', E.MOTIVOS_CESSAO[u.codigo] || u.codigo), h('span.small.muted.nowrap', fmt.datetime(u.ts))))))
+        : h('div.small.muted', 'Nenhuma ocorrência registrada.'));
+  }
+  /** Cartão da operação na visão da Mesa: quem falta assinar, prazo e encerramento com motivo; ou o desfecho da cessão encerrada. */
+  const opCessaoMesa = (op0) => ui.live(['operacoes', 'contratos'], () => cessaoMesaCard(db.get('operacoes', op0.id) || op0));
+  function cessaoMesaCard(op) {
+    if (op.status === 'cessao') {
+      const falta = E.faltaAssinar(op);
+      return ui.card({ title: 'Cessão em assinatura', subtitle: 'A Mesa pode encerrar a qualquer momento, com motivo (R3, fica na trilha)', actions: [op.assinaturaLimite ? ui.countdown(op.assinaturaLimite, { prefix: 'prazo em', endLabel: 'prazo encerrado', warnMs: 4 * 3600e3 }) : null] },
+        h('div.stack.tight', ui.kv([['Falta assinar', FALTA_ROTULO[falta]], ['Prazo de assinatura', op.assinaturaLimite ? fmt.datetime(op.assinaturaLimite) : '—'], ['Lembrete enviado', op.lembreteCessaoEnviado ? 'Sim' : 'Ainda não']], { cols: 2 }),
+          ui.btn('Encerrar com motivo', Object.assign({ variant: 'danger', icon: 'ban', onclick: Ops.guard('ops.cessao', () => C.cessaoUI.encerrar(op.id, { quem: 'mesa' })) }, Ops.permBtn('ops.cessao')))));
+    }
+    if (['cancelada', 'expirada'].includes(op.status) && op.motivoEncerramento) return ui.callout({ tone: op.status === 'expirada' ? 'warn' : 'error', title: E.MOTIVOS_CESSAO[op.motivoEncerramento], text: `${op.motivo || ''}${op.motivo ? '. ' : ''}Encerrada em ${fmt.datetime(op.encerradaEm)}. Faltava assinar: ${FALTA_ROTULO[op.faltavaAssinar] || '—'}.` });
+    return null;
+  }
+  function pgCessoes() {
+    const andamento = () => db.where('operacoes', (o) => o.status === 'cessao').sort((a, b) => (a.assinaturaLimite || 0) - (b.assinaturaLimite || 0));
+    const resumo = ui.live(['operacoes', 'contratos'], () => {
+      const ops = andamento(); const t = now();
+      return kpis(ui.kpi({ label: 'Cessões em andamento', display: String(ops.length), icon: 'file-signature', tone: 'blue' }),
+        ui.kpi({ label: 'Vencem em 4 horas', display: String(ops.filter((o) => o.assinaturaLimite && o.assinaturaLimite - t < 4 * 3600e3).length), icon: 'timer', tone: 'amber', hint: 'ou já passaram do prazo' }),
+        ui.kpi({ label: 'Falta o financiador', display: String(ops.filter((o) => ['financiador', 'ambos'].includes(E.faltaAssinar(o))).length), icon: 'landmark', tone: 'teal' }),
+        ui.kpi({ label: 'Falta o cedente', display: String(ops.filter((o) => ['cedente', 'ambos'].includes(E.faltaAssinar(o))).length), icon: 'banknote', tone: 'green' }));
+    });
+    const lista = ui.live(['operacoes', 'contratos', 'orgs'], () => ui.table({ rows: andamento(), rowKey: (o) => o.id,
+      columns: [
+        { key: 'id', label: 'Operação', mobile: 'primary', render: (o) => h('div', h('span.mono.strong', o.id), h('div.small.muted', `${orgName(o.cedenteId)} para ${orgName(o.financiadorId)}`)) },
+        { key: 'face', label: 'Face', align: 'right', mobile: 'hide', render: (o) => h('span.num.nowrap', fmt.brl(o.face, { round: true })) },
+        { key: 'falta', label: 'Falta assinar', render: (o) => ui.badge(FALTA_ROTULO[E.faltaAssinar(o)], E.faltaAssinar(o) === 'ambos' ? 'red' : 'amber') },
+        { key: 'prazo', label: 'Prazo', mobile: 'secondary', render: (o) => h('div', h('div.small.nowrap', o.assinaturaLimite ? fmt.datetime(o.assinaturaLimite) : '—'), o.assinaturaLimite ? ui.countdown(o.assinaturaLimite, { endLabel: 'prazo encerrado', warnMs: 4 * 3600e3 }) : null) },
+        { key: 'ac', label: '', render: (o) => h('div.row', ui.btn('Ver', { size: 'sm', variant: 'ghost', onclick: () => abrirOp360(o.id) }), ui.btn('Encerrar com motivo', Object.assign({ size: 'sm', variant: 'danger', icon: 'ban', onclick: Ops.guard('ops.cessao', () => C.cessaoUI.encerrar(o.id, { quem: 'mesa' })) }, Ops.permBtn('ops.cessao')))) },
+      ],
+      empty: ui.empty({ icon: 'file-signature', title: 'Nenhuma cessão em assinatura', text: 'Quando um cedente aceitar uma oferta, a cessão aparece aqui até as duas partes assinarem.' }) }));
+    const recentes = ui.live(['operacoes'], () => {
+      const rows = db.where('operacoes', (o) => ['cancelada', 'expirada'].includes(o.status) && o.motivoEncerramento).sort((a, b) => (b.encerradaEm || 0) - (a.encerradaEm || 0)).slice(0, 10);
+      return ui.card({ title: 'Encerradas recentemente', subtitle: 'Expiradas, desistências e encerramentos, com o motivo' }, rows.length ? ui.table({ rows, rowKey: (o) => o.id, dense: true, onRowClick: (o) => abrirOp360(o.id), columns: [
+        { key: 'id', label: 'Operação', mobile: 'primary', render: (o) => h('span.mono.strong', o.id) },
+        { key: 'm', label: 'Desfecho', render: (o) => h('div', h('div.small', E.MOTIVOS_CESSAO[o.motivoEncerramento]), o.motivo && o.motivo !== E.MOTIVOS_CESSAO[o.motivoEncerramento] ? h('div.small.muted', o.motivo) : null) },
+        { key: 'f', label: 'Faltava', mobile: 'hide', render: (o) => h('span.small', FALTA_ROTULO[o.faltavaAssinar] || '—') },
+        { key: 'q', label: 'Quando', mobile: 'hide', render: (o) => h('span.small.nowrap', fmt.datetime(o.encerradaEm)) },
+      ] }) : h('div.small.muted', 'Nenhuma cessão encerrada ainda.'));
+    });
+    return h('div.stack.ops-page',
+      ui.pageHeader({ eyebrow: 'Mesa Cedy', title: 'Cessões em andamento', subtitle: 'Operações aceitas que ainda esperam as duas assinaturas. Sem as duas até o prazo, a cessão expira sozinha; a Mesa pode encerrar antes, com motivo.' }),
+      resumo, ui.card({ title: 'Em assinatura' }, lista), recentes);
+  }
+
   /* ------------------------------- rotas --------------------------------- */
   C.router.register([
     { path: '/ops/agentes', roles: ['ops'], title: 'Agentes e autonomia', render: pgAgentes },
     { path: '/ops/trilha', roles: ['ops'], title: 'Trilha de decisões', render: pgTrilha },
+    { path: '/ops/cessoes', roles: ['ops'], title: 'Cessões em andamento', render: pgCessoes },
     { path: '/ops/empresas', roles: ['ops'], title: 'Empresas', render: pgEmpresas },
     { path: '/ops/empresas/:id', roles: ['ops'], title: (ctx) => { const o = db.get('orgs', ctx.params.id); return o ? (o.fantasia || o.nome) : 'Empresa'; }, render: pgEmpresa },
     { path: '/ops/faturamento', roles: ['ops'], title: 'Faturamento e premiações', render: pgFaturamento },

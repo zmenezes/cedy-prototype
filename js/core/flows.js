@@ -11,7 +11,8 @@
   F.orgCell = (org, o = {}) => org ? h('div.cell-row', ui.avatar(org.fantasia || org.nome, { size: o.size || 'sm', square: true }), h('div.cell-main', h('strong', org.fantasia || org.nome), o.sub !== false && h('small', o.sub || `${org.cidade || ''}${org.uf ? '/' + org.uf : ''}`))) : h('span.muted', '—');
   F.opLink = (opId, role) => h('a', { class: 'mono strong', href: '#' + ({ cedente: '/cedente/operacoes/', financiador: '/financiador/operacoes/', ops: '/ops/empresas/' }[role] || '/cedente/operacoes/') + opId }, opId);
   F.prod = (id) => (db.get('produtos', id) || { nome: id }).nome;
-  F.ratingBadge = (r) => ui.badge('Rating ' + r, { A: 'green', B: 'teal', C: 'amber', D: 'red' }[r] || 'neutral');
+  /** Selo de rating do sacado (E.rating.notaPara, por perfil) com "Como é calculado". sacado: org ou id; ctx: { perfil, finId }. */
+  F.ratingBadge = (sacado, ctx) => C.chk.ratingBadge(sacado, ctx);
   F.actorLabel = (a) => (a.tipo === 'agente' ? 'Agente de IA' : a.tipo === 'motor' ? 'Motor de regras' : a.tipo === 'sistema' ? 'Sistema' : 'Pessoa');
   F.actorIcon = (a) => ({ humano: 'user', agente: 'sparkles', motor: 'scale', sistema: 'server' }[a.tipo] || 'user');
   F.actorTone = (a) => ({ humano: 'blue', agente: 'violet', motor: 'teal', sistema: 'neutral' }[a.tipo]);
@@ -21,6 +22,9 @@
     'operacao.publicada': ['megaphone', 'blue'], 'lance.registrado': ['gavel', 'blue'], 'lance.retirado': ['rotate-ccw', 'amber'], 'operacao.aceita': ['circle-check', 'green'], 'contrato.assinado': ['file-signature', 'green'],
     'operacao.paga': ['banknote', 'green'], 'operacao.cancelada': ['ban', 'red'], 'operacao.expirada': ['hourglass', 'neutral'], 'operacao.pagamento_atrasado': ['triangle-alert', 'amber'], 'operacao.vencida': ['triangle-alert', 'red'],
     'conciliacao.aplicada': ['git-compare', 'green'], 'conciliacao.encaminhada': ['git-compare', 'amber'], 'regresso.acionado': ['rotate-ccw', 'red'], 'regresso.recompra_paga': ['circle-check', 'violet'], 'titulos.importados': ['file-up', 'blue'], 'lote.aprovado': ['badge-check', 'green'], 'lote.recusado': ['file-x', 'red'], 'recurso_livre.liberado': ['wallet', 'teal'],
+    'repactuacao.solicitada': ['message-square', 'amber'], 'repactuacao.proposta': ['file-signature', 'blue'], 'repactuacao.aceita': ['handshake', 'green'], 'repactuacao.recusada': ['x', 'neutral'], 'repactuacao.cancelada': ['x', 'neutral'], 'repactuacao.expirada': ['hourglass', 'neutral'],
+    'cessao.lembrete': ['bell', 'amber'], 'operacao.cessao_expirada': ['hourglass', 'neutral'], 'operacao.cessao_desistencia': ['file-x', 'red'], 'operacao.cessao_encerrada': ['ban', 'red'],
+    'repactuacao.parcela_paga': ['circle-check', 'green'], 'repactuacao.quitada': ['badge-check', 'green'], 'repactuacao.quebrada': ['triangle-alert', 'red'], 'repactuacao.extinta': ['ban', 'neutral'], 'repactuacao.reembolso': ['rotate-ccw', 'teal'],
   };
   /** entradas da trilha para uma entidade ({kind:'operacao'|'lote'|'titulo'|'extrato', id}) como itens de ui.timeline, mais antigas primeiro */
   F.timelineItems = (kind, id, o = {}) => ledger.forEntity(kind, id).slice().sort((a, b) => a.ts - b.ts).map((e) => { const [ic, tone] = ACAO[e.acao] || ['circle', 'neutral']; return { icon: ic, tone, title: e.resumo, ts: e.ts, actor: e.actor.nome, tag: e.classe === 'R3' ? h('span.badge.badge-neutral', { style: 'margin-left:8px', title: 'Classe de risco R3: ação com dinheiro ou cessão' }, 'R3') : null }; });
@@ -32,7 +36,7 @@
     const ct = db.get('contratos', contratoId); const op = db.get('operacoes', ct.opId); const ced = db.get('orgs', ct.partes.cedenteId); const fin = db.get('orgs', ct.partes.financiadorId);
     if (!C.can('assinar')) { ui.toast('Sem permissão', { type: 'warn', text: C.cannotMsg('assinar') }); return Promise.resolve(false); }
     let cert = 'a3'; let pin;
-    const pinField = ui.field({ label: 'PIN do certificado', hint: 'Demonstração: qualquer PIN com 4 ou mais dígitos.', required: true }, (pin = ui.input({ type: 'password', mask: 'otp', placeholder: '••••', inputmode: 'numeric', maxlength: 6 })));
+    const pinField = ui.field({ label: 'PIN do certificado', hint: 'Demonstração: qualquer PIN de 4 a 6 dígitos.', required: true }, (pin = ui.input({ type: 'password', mask: 'otp', inputmode: 'numeric', maxlength: 6, onInput: () => pinField.setError('') })));
     const m = ui.modal({
       title: 'Assinar contrato de cessão', subtitle: `${ct.id} · ${ct.versao}`, icon: 'file-signature', size: 'md', staticBackdrop: true,
       body: h('div.stack.tight',
@@ -41,7 +45,9 @@
         ui.field({ label: 'Certificado digital' }, ui.radio({ layout: 'stack', value: cert, onChange: (v) => (cert = v), options: [{ value: 'a3', label: 'Token A3 (Certisign)', hint: 'Série 4F2A••, válido até 14/08/2027', icon: 'key-round' }, { value: 'cloud', label: 'Certificado em nuvem (BirdID)', hint: 'Aprovação no aplicativo do celular', icon: 'smartphone' }, { value: 'a1', label: 'Arquivo A1 (.pfx)', hint: 'Instalado neste dispositivo', icon: 'file-check' }] })),
         pinField),
       footer: (api) => [ui.btn('Cancelar', { variant: 'ghost', onclick: () => api.close(false) }), ui.btn('Assinar com certificado', { variant: 'primary', icon: 'pen-line', onclick: async () => {
-        if (String(pin.value).length < 4) { pinField.setError('Informe o PIN (4 a 6 dígitos).'); return; } pinField.setError('');
+        const pinVal = String(pin.value || '');
+        if (!pinVal.length) { pinField.setError('Digite o PIN do certificado.'); pin.input.focus(); return; }
+        if (pinVal.length < 4) { pinField.setError(`O PIN precisa ter de 4 a 6 dígitos. Você digitou ${pinVal.length}.`); pin.input.focus(); return; } pinField.setError('');
         await new Promise((r) => setTimeout(r, 900));
         const r = E.assinarContrato(contratoId, parte, session.get().userId, { tipo: { a3: 'A3 (token)', cloud: 'Nuvem (BirdID)', a1: 'A1 (arquivo)' }[cert] });
         if (!r.ok) { ui.toast('Não foi possível assinar', { type: 'error', text: r.erro }); return; }
@@ -53,7 +59,8 @@
   /** cartão do contrato com as assinaturas */
   F.contratoCard = function (ct) {
     const sigs = ct.assinaturas || []; const row = (parte, label) => { const s = sigs.find((x) => x.parte === parte); return h('div.list-item', h('span', { class: ['tl-dot'], style: 'flex:none' }, icon(s ? 'circle-check' : 'clock', 14)), h('div.grow', h('strong', label), h('div.small.muted', s ? `${s.nome} · ${s.icp.tipo}, série ${s.icp.serie}` : 'Aguardando assinatura')), s ? h('span.small.muted', fmt.datetime(s.em)) : null); };
-    return h('div.stack.tight', h('div.row.between', h('div', h('strong', ct.id), h('div.small.muted', ct.versao)), ui.status('contrato', ct.status)), h('div.list', row('cedente', 'Cedente'), row('financiador', 'Financiador')), h('div.small.muted', 'Impressão digital: ', h('span.mono', ct.hashDoc)));
+    const opx = db.get('operacoes', ct.opId);
+    return h('div.stack.tight', h('div.row.between', h('div', h('strong', ct.id), h('div.small.muted', ct.versao)), ui.status('contrato', ct.status)), h('div.list', row('cedente', 'Cedente'), row('financiador', 'Financiador')), opx && C.liq && C.liq.titularidadeTexto ? h('div.small', h('strong', 'Titularidade: '), C.liq.titularidadeTexto(opx)) : null, h('div.small.muted', 'Impressão digital: ', h('span.mono', ct.hashDoc)));
   };
 
   /** abre o PDF simulado do contrato (visualizador próprio) */
@@ -65,6 +72,8 @@
       h('p', `Objeto: cessão de ${op.nTitulos} título(s) de crédito, valor de face de ${fmt.brl(op.face)}, pelo preço de ${fmt.brl(op.liquido)}, à taxa de ${fmt.taxa(op.taxaFinal)}, ${op.regresso ? 'com' : 'sem'} regresso.`),
       h('ol', op.tituloIds.map((id) => { const t = db.get('titulos', id); return h('li', `${t.numero}, sacado ${(db.get('orgs', t.sacadoId) || {}).nome}, ${fmt.brl(t.valor)}, vencimento ${fmt.date(t.vencimento)}`); })),
       h('p', 'O pagamento será feito diretamente pelo cessionário na conta de liquidação do cedente. A Cedy atua como intermediadora e não custodia recursos.'),
+      E.liq ? (() => { const cf = E.liq.config(op); return [h('p', h('strong', 'Titularidade: '), cf.titularidade === 'assinatura' ? 'o crédito passa ao cessionário na assinatura desta cessão pelas duas partes; se a operação for cancelada ou recusada depois disso, volta ao cedente.' : 'o crédito passa ao cessionário quando ele paga o cedente.', ' (regra do programa, congelada no aceite)'),
+        h('p', h('strong', 'Liquidação: '), `modo ${cf.modo} (${E.liq.MODO_ROTULO[cf.modo].replace(/^[ABC]: /, '')}); documento de pagamento: ${E.liq.DOC_ROTULO[cf.documento].toLowerCase()}. Aviso ao sacado: ${E.liq.NOTIF_ROTULO[cf.notificacao].toLowerCase()}.`), h('p.muted.small', 'Redação ilustrativa; o efeito jurídico depende de parecer (P13, P42).')]; })() : null,
       h('hr.divider'), (ct.assinaturas || []).map((s) => h('p.small', h('strong', s.parte === 'cedente' ? 'Cedente: ' : 'Cessionário: '), `${s.nome}, assinado em ${fmt.datetime(s.em)} (${s.icp.emissor}, série ${s.icp.serie}). Hash ${s.hash}`)), !(ct.assinaturas || []).length && h('p.muted.small', 'Ainda sem assinaturas.')) });
   };
 
@@ -77,7 +86,7 @@
     if (!C.can('pagar')) { ui.toast('Sem permissão', { type: 'warn', text: C.cannotMsg('pagar') }); return Promise.resolve(false); }
     const late = C.clock.now() > op.pagamentoLimite;
     const m = ui.modal({ title: 'Registrar pagamento ao cedente', icon: 'banknote', size: 'md',
-      body: h('div.stack.tight', late ? ui.callout({ tone: 'warn', title: 'Fora do prazo', text: `O limite era ${fmt.datetime(op.pagamentoLimite)}. A Cedy registra o atraso e avisa o cedente.` }) : ui.callout({ tone: 'info', title: 'Pagamento direto', text: `A Cedy não custodia recursos: o pagamento vai direto para a conta de liquidação do cedente, no banco parceiro. Limite: ${fmt.datetime(op.pagamentoLimite)}.` }),
+      body: h('div.stack.tight', late ? ui.callout({ tone: 'warn', title: 'Fora do prazo', text: `O limite era ${fmt.datetime(op.pagamentoLimite)}. A Cedy registra o atraso e avisa o cedente.` }) : ui.callout({ tone: 'info', title: 'Pagamento direto', text: `A Cedy não custodia recursos: o pagamento vai direto para a conta de liquidação do cedente, no banco parceiro. Limite: ${fmt.datetime(op.pagamentoLimite)}.${E.liq ? ' ' + (E.liq.config(op).titularidade === 'assinatura' ? 'O crédito já é seu desde a assinatura da cessão pelas duas partes.' : 'Com este pagamento, o crédito passa a ser seu (regra do programa).') : ''}` }),
         ui.kv([['Valor a pagar', h('strong', fmt.brl(op.liquido))], ['Favorecido', ced.nome], ['CNPJ', fmt.cnpj(ced.cnpj)], ['Banco', ced.contaLiquidacao.banco], ['Agência / conta', `${ced.contaLiquidacao.agencia} / ${ced.contaLiquidacao.conta}`], ['Referência', op.id]])),
       footer: (api) => [ui.btn('Cancelar', { variant: 'ghost', onclick: () => api.close(false) }), ui.btn('Pagar via banco parceiro', { variant: 'primary', icon: 'send', onclick: async () => { await new Promise((r) => setTimeout(r, 900)); const r = E.registrarPagamento(opId, session.get().userId); if (!r.ok) { ui.toast('Não foi possível registrar', { type: 'error', text: r.erro }); return; } ui.toast('Pagamento confirmado pelo banco', { type: 'success', text: `${fmt.brl(op.liquido)} para ${ced.fantasia}` }); api.close(true); } })] });
     return m.promise.then((v) => !!v);

@@ -46,7 +46,7 @@
       const X = (i) => pl + (n === 1 ? 0 : (i / (n - 1))) * (W - pl - pr); const Y = (v) => pt + (1 - (v - minY) / (maxY - minY)) * (H - pt - pb);
       const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'chart chart-line', role: 'img', 'aria-label': o.aria || 'Gráfico de linhas: ' + o.series.map((s) => `${s.name} de ${f(s.data[0].y)} a ${f(s.data[n - 1].y)}`).join('; ') });
       for (let i = 0; i <= ticks; i++) { const v = minY + ((maxY - minY) / ticks) * i; svg.append(h('line', { x1: pl, x2: W - pr, y1: Y(v), y2: Y(v), class: 'grid-l' }), h('text', { x: pl - 8, y: Y(v) + 4, class: 'axis', 'text-anchor': 'end' }, f(v))); }
-      const step = Math.ceil(n / Math.max(2, Math.floor((W - pl) / 56))); o.series[0].data.forEach((d, i) => { if ((i % step === 0 && (n - 1 - i) >= Math.ceil(step * 0.7)) || i === n - 1 || (i === 0)) svg.append(h('text', { x: X(i), y: H - 8, class: 'axis', 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' }, d.x)); });
+      const xs = xLabelPlan(n, W - pl - pr); o.series[0].data.forEach((d, i) => { if (xs(i)) svg.append(h('text', { x: X(i), y: H - 8, class: 'axis', 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' }, d.x)); });
       o.series.forEach((s, si) => {
         const pts = s.data.map((d, i) => [X(i), Y(d.y)]); const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
         if (o.area !== false && si === 0) svg.append(h('path', { d: d + ` L${X(n - 1)} ${Y(minY)} L${X(0)} ${Y(minY)} Z`, fill: tone(s.tone), opacity: '0.10' }));
@@ -63,6 +63,8 @@
     }, legend);
   };
 
+  /** Critério único dos rótulos do eixo X (linha e barras): mostra todos se couberem, senão um a cada `step`, contando a partir do último (o mais recente). */
+  const xLabelPlan = (n, usable) => { const step = Math.max(1, Math.ceil(n * 52 / Math.max(usable, 1))); return (i) => (n - 1 - i) % step === 0; };
   /** margem esquerda que comporta os rótulos do eixo Y (mínimo 48px) */
   const axisPad = (f, lo, hi) => Math.max(48, Math.ceil([0, 0.25, 0.5, 0.75, 1].reduce((m, k) => Math.max(m, String(f(lo + (hi - lo) * k)).length), 0) * 6.4) + 14);
   /**
@@ -76,9 +78,9 @@
       const maxY = nice(Math.max(...o.categories.map((_, i) => tot(i)), 1)); const Y = (v) => pt + (1 - v / maxY) * (H - pt - pb); pl = axisPad(f, 0, maxY);
       const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'chart chart-bars', role: 'img', 'aria-label': o.aria || 'Gráfico de barras: ' + o.categories.map((c, i) => `${c} ${f(tot(i))}`).join(', ') });
       for (let i = 0; i <= 4; i++) { const v = (maxY / 4) * i; svg.append(h('line', { x1: pl, x2: W - pr, y1: Y(v), y2: Y(v), class: 'grid-l' }), h('text', { x: pl - 8, y: Y(v) + 4, class: 'axis', 'text-anchor': 'end' }, f(v))); }
-      const bw = (W - pl - pr) / n; const gw = Math.min(46, bw * 0.62); const skip = Math.ceil(n / Math.max(2, Math.floor((W - pl) / 44)));
+      const bw = (W - pl - pr) / n; const gw = Math.min(46, bw * 0.62); const xs = xLabelPlan(n, W - pl - pr);
       o.categories.forEach((c, i) => {
-        const cx = pl + bw * i + bw / 2; if (i % skip === 0) svg.append(h('text', { x: cx, y: H - 8, class: 'axis', 'text-anchor': 'middle' }, c));
+        const cx = pl + bw * i + bw / 2; if (xs(i)) svg.append(h('text', { x: cx, y: H - 8, class: 'axis', 'text-anchor': 'middle' }, c));
         let acc = 0; const k = o.series.length; const sw = o.stacked ? gw : gw / k;
         o.series.forEach((s, si) => { const v = s.data[i]; const x = o.stacked ? cx - gw / 2 : cx - gw / 2 + sw * si; const y0 = o.stacked ? Y(acc + v) : Y(v); const hh = o.stacked ? Y(acc) - Y(acc + v) : Y(0) - Y(v); acc += v;
           const r = h('rect', { x, y: y0, width: Math.max(2, sw - (o.stacked ? 0 : 2)), height: Math.max(0, hh), rx: 3, fill: tone(s.tone), class: 'bar', style: { '--d': i * 40 + 'ms' } });

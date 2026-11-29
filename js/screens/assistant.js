@@ -18,7 +18,7 @@
   }
 
   const CHIPS = {
-    cedente: ['Quanto vou receber esta semana?', 'O que precisa da minha atenção?', 'Qual a melhor oferta agora?', 'Quanto posso antecipar?', 'Como funciona o corte das 14h30?', 'Por que meu lote foi recusado?'],
+    cedente: ['Quanto vou receber esta semana?', 'O que precisa da minha atenção?', 'Qual a melhor oferta agora?', 'Quanto posso antecipar?', 'Como funciona o corte de aceite?', 'Por que meu lote foi recusado?'],
     financiador: ['Oportunidades que cabem na minha política', 'Minha exposição por sacado', 'O que vence esta semana?', 'Operações vencidas e regresso', 'Quanto vou pagar de TS este mês?', 'Onde estou perdendo lances?'],
     originador: ['Minha premiação do mês', 'Quais indicados estão inativos?', 'Como funciona a janela de 24 meses?', 'O que mudou hoje?'],
     sacado: ['O que pago esta semana?', 'Títulos aguardando minha confirmação', 'Para quem e onde pago?', 'O que mudou hoje?'],
@@ -118,7 +118,7 @@
 
   function intentClock() {
     const now = C.clock.now(); const pg = E.prazoPagamento(now);
-    return { nodes: [`Na simulação são ${fmt.datetime(now)} (Brasília). O corte de aceite é 14h30 em dia útil: aceites até esse horário pagam no mesmo dia até 17h; depois, no próximo dia útil até 17h. Agora, um aceite pagaria até ${fmt.datetime(pg.limite)}${pg.mesmoDia ? ' (hoje).' : '.'}`],
+    return { nodes: [`Na simulação são ${fmt.datetime(now)} (Brasília). O corte de aceite é ${E.met.corte().aceite} em dia útil: aceites até esse horário pagam no mesmo dia até ${E.met.corte().pagamento}; depois, no próximo dia útil até ${E.met.corte().pagamento}. Agora, um aceite pagaria até ${fmt.datetime(pg.limite)}${pg.mesmoDia ? ' (hoje).' : '.'}`],
       acts: [{ label: 'Ver relógio no painel demo', run: () => { close(); C.shell.openDemo(); } }] };
   }
   /** a trilha é de todos; cada perfil só vê o que é da sua empresa (e lances só o próprio financiador, que são anônimos para os demais) */
@@ -161,7 +161,7 @@
     [/desagio/, ['Deságio', 'Desconto aplicado sobre o valor de face, proporcional à taxa e ao prazo. É de onde saem o líquido do cedente, a TS e o retorno do financiador.']],
     [/\bcet\b/, ['CET', 'Custo Efetivo Total ao mês: quanto o desconto pesa sobre o líquido, anualizado pelo prazo. Compare operações pelo CET, não só pela taxa.']],
     [/\bts\b|taxa de servico/, ['TS (taxa de serviço)', 'Remuneração da Cedy, paga pelo financiador: % do spread sobre a SELIC (20 a 40% conforme o programa), com piso de R$ 15 ou 0,08% a.m. Fatura mensal por boleto, vence em +10 dias.']],
-    [/regresso/, ['Regresso', 'Regra: se o sacado não paga, o cedente recompra o título (saldo + multa de 2% + mora de 1% a.m.). O Premium só admite com regresso. Sem regresso, o risco é todo do financiador.']],
+    [/regresso/, ['Regresso', () => `Regra: se o sacado não paga, o cedente recompra o título (saldo + ${E.pv.regraTexto({})}). O Premium só admite com regresso. Sem regresso, o risco é todo do financiador.`]],
     [/\blar\b|limite de antecip/, ['LAR', 'Limite de Antecipação de Recebíveis. Meses 1 a 3: 80% de (faturamento/365 × prazo médio). Depois: pelos depósitos de sacados dos últimos 90 dias.']],
     [/recurso livre/, ['Recurso Livre', 'Sobra de um pagamento maior que o saldo aberto: fica liberada para o cedente movimentar, sem retenção.']],
     [/firmeza|firme/, ['Firmeza (3h)', 'Após dar um lance, o financiador só pode retirá-lo depois de 3 horas. Evita piscar oferta no leilão.']],
@@ -172,7 +172,7 @@
       return { nodes: ['Glossário rápido: deságio (desconto sobre a face), CET (custo efetivo ao mês), TS (taxa de serviço paga pelo financiador), regresso (recompra pelo cedente se o sacado não pagar), LAR (seu limite de antecipação), Recurso Livre (sobra liberada ao cedente) e firmeza (lance firme por 3h).'],
         acts: [{ label: 'Perguntar um termo', run: () => send('O que é regresso?') }] };
     }
-    return say(`${g[1][0]}: ${g[1][1]}`);
+    return say(`${g[1][0]}: ${typeof g[1][1] === 'function' ? g[1][1]() : g[1][1]}`);
   }
   function intentAjuda(ctx) {
     return { nodes: [`Sou o assistente da Cedy, ${ctx.user.nome.split(' ')[0]}. Respondo com números reais da sua conta (${orgName(ctx.org.id)}, perfil ${ctx.user.perfil}). Escolha um atalho:`],
@@ -182,12 +182,27 @@
   function cedenteRoute(n, ctx) {
     const orgId = ctx.org.id;
     const myOps = db.where('operacoes', (o) => o.cedenteId === orgId);
+    const aceitas = myOps.filter((o) => ['cessao', 'aguardando_pagamento'].includes(o.status));
+    /** uma linha por operação aceita: taxa, financiador (já identificado depois do aceite), líquido e quem falta assinar */
+    const linhaAceita = (o) => {
+      const fin = (db.get('orgs', o.financiadorId) || {}).fantasia || 'financiador';
+      const falta = E.faltaAssinar(o);
+      const quem = { cedente: 'falta você assinar', financiador: `você assinou, falta ${fin} assinar`, ambos: `faltam você e ${fin} assinarem` }[falta];
+      const fim = o.status === 'cessao' ? `${quem}${o.assinaturaLimite ? ' até ' + fmt.datetime(o.assinaturaLimite) : ''}` : `assinada pelas duas partes, pagamento do financiador até ${fmt.datetime(o.pagamentoLimite)}`;
+      return `${o.id}: oferta aceita a ${fmt.taxa(o.taxaFinal)} com ${fin}${o.canal === 'balcao' ? ' (Balcão)' : ''}, líquido de ${fmt.brl(o.liquido)}; ${fim}.`;
+    };
     if (/receber.*semana|a receber|recebo/.test(n)) {
-      const sev = db.where('titulos', (t) => t.orgId === orgId && t.status === 'cedido' && inWeek(t.vencimento));
-      const tot = C.round2(C.sum(sev, (t) => t.valor));
+      // duas linhas separadas, cada uma de uma função de E.met (a mesma do Início e da Conta): sacados pagando x líquido a cair do financiador
+      const sac = E.met.pagamentosSacadoPrevistos(orgId, 7);
+      const liq = E.met.liquidoACair(orgId);
       const rl = db.where('extrato', (x) => x.orgId === orgId && x.status === 'recurso_livre');
-      return { nodes: [`Esta semana ${sev.length === 1 ? 'vence' : 'vencem'} ${fmt.plural(sev.length, 'título cedido', 'títulos cedidos')}, somando ${fmt.brl(tot)}. O crédito cai na sua conta de liquidação e a conciliação distribui aos financiadores; sobra vira Recurso Livre${rl.length ? ` (você tem ${fmt.plural(rl.length, 'linha liberada', 'linhas liberadas')}).` : '.'}`],
-        acts: [{ label: 'Ver conta e recebimentos', primary: true, route: '/cedente/conta' }, { label: 'Ver títulos', route: '/cedente/titulos' }] };
+      return { nodes: [h('div', h('strong', 'Pagamentos de sacado previstos (7 dias): '), `${fmt.brl(sac.valor)} em ${fmt.plural(sac.n, 'recebimento', 'recebimentos')}. O crédito cai na sua conta de liquidação e a conciliação distribui aos financiadores; sobra vira Recurso Livre${rl.length ? ` (você tem ${fmt.plural(rl.length, 'linha liberada', 'linhas liberadas')}).` : '.'}`),
+          sac.itens.length ? h('ul', { style: 'margin:4px 0 0 16px;list-style:disc' }, sac.itens.slice(0, 5).map((it) => h('li.small', `${it.opId} · ${it.sacado} · ${fmt.brl(it.valor)} · ${E.met.textoDatas(it)}`))) : null,
+          sac.atrasados.n ? h('div.small', { style: 'margin-top:4px' }, `${fmt.plural(sac.atrasados.n, 'recebimento já passou', 'recebimentos já passaram')} da data prevista e não entrou: ${fmt.brl(sac.atrasados.valor)}.`) : null,
+          h('div', { style: 'margin-top:8px' }, h('strong', 'Líquido a cair na conta (financiador): '), liq.n ? `${fmt.brl(liq.valor)} em ${fmt.plural(liq.n, 'operação aceita', 'operações aceitas')} (${fmt.plural(liq.cessao.n, 'em assinatura', 'em assinatura')}, ${fmt.plural(liq.aguardando.n, 'aguardando pagamento', 'aguardando pagamento')}). Não faz parte dos pagamentos de sacado acima.` : 'nenhuma operação aceita aguardando o financiador.'),
+          liq.n ? h('ul', { style: 'margin:4px 0 0 16px;list-style:disc' }, liq.ops.slice(0, 5).map((o) => h('li.small', linhaAceita(o)))) : null,
+          h('div.small.muted', { style: 'margin-top:8px' }, E.met.janelaTexto(7))].filter(Boolean),
+        acts: [{ label: 'Ver conta e recebimentos', primary: true, route: '/cedente/conta' }, { label: 'Ver operações', route: '/cedente/operacoes' }] };
     }
     if (/proximos? vencimento|vencimento/.test(n)) {
       const nx = db.where('titulos', (t) => t.orgId === orgId && ['cedido', 'em_operacao', 'disponivel'].includes(t.status) && t.vencimento >= C.clock.now()).sort((a, b) => a.vencimento - b.vencimento).slice(0, 5);
@@ -198,7 +213,9 @@
     if (/atencao|pendencia|precisa|ponto critico|falta/.test(n)) {
       const pend = [];
       db.where('lotes', (l) => l.cedenteId === orgId && l.status === 'recusado').slice(-2).forEach((l) => pend.push(`Lote ${l.id} recusado: ${l.motivo || 'ver motivo no detalhe'}`));
-      db.where('operacoes', (o) => o.cedenteId === orgId && o.status === 'cessao').forEach((o) => pend.push(`${o.id} aguardando assinatura da cessão`));
+      myOps.filter((o) => o.status === 'cessao' && E.precisaAcaoCedente(o)).forEach((o) => pend.push(`${o.id} aguardando a sua assinatura da cessão${o.assinaturaLimite ? ' até ' + fmt.datetime(o.assinaturaLimite) : ''}`));
+      myOps.filter((o) => o.status === 'aberta' && E.melhorLance(o.id)).forEach((o) => { const ls = E.lancesDaOp(o.id).filter((l) => ['ativo', 'superado'].includes(l.status)); pend.push(`${o.id} com ${fmt.plural(ls.length, 'oferta', 'ofertas')}, melhor a ${fmt.taxa(E.melhorLance(o.id).taxaAm)}`); });
+      myOps.filter((o) => o.status === 'aguardando_pagamento' && E.precisaAcaoCedente(o)).forEach((o) => pend.push(`Pagamento de ${o.id} em atraso (limite ${fmt.datetime(o.pagamentoLimite)})`));
       db.where('operacoes', (o) => o.cedenteId === orgId && o.status === 'aberta' && !E.melhorLance(o.id)).forEach((o) => pend.push(`${o.id} em leilão sem ofertas`));
       db.where('operacoes', (o) => o.cedenteId === orgId && o.recompra && o.recompra.status === 'devida').forEach((o) => pend.push(`${o.id} com recompra devida de ${fmt.brl(o.recompra.valor)}`));
       db.where('extrato', (x) => x.orgId === orgId && x.status === 'pendente_mesa').forEach((x) => pend.push(`Crédito de ${fmt.brl(x.valor)} na Mesa Conciliadora`));
@@ -209,6 +226,7 @@
     if (/melhor oferta|melhor taxa|oferta agora/.test(n)) {
       const abertas = myOps.filter((o) => o.status === 'aberta');
       const comLance = abertas.map((o) => ({ o, m: E.melhorLance(o.id) })).filter((x) => x.m);
+      if (!comLance.length && aceitas.length) return { nodes: [abertas.length ? 'Suas operações em leilão ainda não receberam ofertas. Já aceitas:' : 'Você não tem operações em leilão. Operações com oferta já aceita:', h('ul', { style: 'margin:6px 0 0 16px;list-style:disc' }, aceitas.map((o) => h('li.small', linhaAceita(o))))], acts: [{ label: 'Ver operações', primary: true, route: '/cedente/operacoes' }] };
       if (!comLance.length) return say(abertas.length ? 'Suas operações abertas ainda não receberam ofertas. O mercado simulado responde em minutos.' : 'Você não tem operações em leilão agora.', [{ label: 'Ver operações', route: '/cedente/operacoes' }]);
       comLance.sort((a, b) => a.m.taxaAm - b.m.taxaAm);
       const top = comLance[0]; const met = E.metricasOp(top.o, top.m.taxaAm); const sug = E.ia.sugerirTaxa(top.o);
@@ -217,7 +235,7 @@
         acts: [{ label: 'Abrir ' + top.o.id, primary: true, icon: 'arrow-right', route: opRoute(top.o) }] };
     }
     if (/disponivel|antecipar|quanto posso|lar\b|limite/.test(n)) {
-      const disp = db.where('titulos', (t) => t.orgId === orgId && t.status === 'disponivel');
+      const disp = db.where('titulos', (t) => t.orgId === orgId && E.tituloOfertavel(t));
       const lar = E.lar(orgId);
       const tot = C.round2(C.sum(disp, (t) => t.valor));
       return { nodes: [`Você tem ${disp.length} títulos disponíveis somando ${fmt.brl(tot)}. Seu LAR: limite ${fmt.brl(lar.limite)}, em uso ${fmt.brl(lar.exposicao)}, disponível ${fmt.brl(lar.disponivel)} (${lar.fase === 'inicial' ? 'fase inicial, meses 1 a 3' : 'fase por depósitos'}).`],
@@ -225,7 +243,7 @@
     }
     if (/corte|14h30|14:30/.test(n)) {
       const pg = E.prazoPagamento(C.clock.now());
-      return say(`O corte é 14h30 em dia útil. Aceites até esse horário: pagamento no mesmo dia até 17h. Depois: próximo dia útil até 17h. Agora, um aceite pagaria até ${fmt.datetime(pg.limite)}${pg.mesmoDia ? ' (hoje).' : '.'}`);
+      return say(`O corte é ${E.met.corte().aceite} em dia útil. Aceites até esse horário: pagamento no mesmo dia até ${E.met.corte().pagamento}. Depois: próximo dia útil até ${E.met.corte().pagamento}. Agora, um aceite pagaria até ${fmt.datetime(pg.limite)}${pg.mesmoDia ? ' (hoje).' : '.'}`);
     }
     if (/recusad|lote /.test(n) && /recus|motivo|por que|porque/.test(n)) return intentLoteRecusado(ctx);
     if (/recus/.test(n)) return intentLoteRecusado(ctx);
@@ -248,7 +266,7 @@
       const abertas = db.where('operacoes', (o) => o.status === 'aberta' && (o.canal === 'vitrine' || o.financiadorAlvoId === orgId));
       const scored = abertas.map((o) => ({ o, p: E.checarPolitica(orgId, o, (E.melhorLance(o.id) || { taxaAm: 1.9 }).taxaAm), par: E.ia.parecer(o, orgId) })).filter((x) => x.p.ok).sort((a, b) => b.par.score - a.par.score).slice(0, 3);
       if (!scored.length) return say('Nenhuma operação aberta cabe na sua política agora. Ajuste ticket, prazo ou limites na política de crédito.', [{ label: 'Ver política', route: '/financiador/politica' }]);
-      return { nodes: [`${scored.length} oportunidades cabem na sua política:`, h('ul', { style: 'margin:6px 0 0 16px;list-style:disc' }, scored.map((x) => h('li.small', `${x.o.id} · ${fmt.brl(x.o.face)} · score ${x.par.score}, taxa sugerida ${fmt.taxa(x.par.taxaSugerida)} · pior rating ${x.par.pior}`)))],
+      return { nodes: [`${scored.length} oportunidades cabem na sua política:`, h('ul', { style: 'margin:6px 0 0 16px;list-style:disc' }, scored.map((x) => h('li.small', `${x.o.id} · ${fmt.brl(x.o.face)} · score ${x.par.score}, ${x.par.lidera ? `você lidera a ${fmt.taxa(x.par.melhorTaxa)} (sem proposta)` : `preço justo ${fmt.taxa(x.par.taxaJusta)}, para liderar ${fmt.taxa(x.par.taxaParaLiderar)}`} · pior rating ${x.par.pior}`)))],
         acts: scored.map((x, i) => ({ label: (i === 0 ? 'Abrir ' : '') + x.o.id, primary: i === 0, route: '/financiador/operacoes/' + x.o.id })) };
     }
     if (/exposicao/.test(n)) {
@@ -263,10 +281,13 @@
         acts: [{ label: 'Ver carteira', primary: true, route: '/financiador/carteira' }] };
     }
     if (/vence.*semana|vencimento/.test(n)) {
-      const ops = db.where('operacoes', (o) => o.financiadorId === orgId && ['aguardando_pagamento', 'paga', 'parcial'].includes(o.status));
-      const sev = ops.filter((o) => o.tituloIds.some((id) => { const t = db.get('titulos', id); return t && !['liquidado', 'recomprado'].includes(t.status) && inWeek(t.vencimento); }));
-      const tot = C.round2(C.sum(sev, (o) => E.saldoAberto(o)));
-      return say(sev.length ? `${fmt.plural(sev.length, 'operação vence', 'operações vencem')} esta semana, com saldo em aberto de ${fmt.brl(tot)}: ${sev.slice(0, 4).map((o) => o.id).join(', ')}.` : 'Nada vencendo esta semana na sua carteira.', [{ label: 'Ver carteira', route: '/financiador/carteira' }]);
+      // as mesmas funções da home do financiador: a vencer e em atraso são números separados
+      const av = E.met.aVencer7d(orgId), atr = E.met.emAtraso(orgId);
+      if (!av.n && !atr.n) return say('Nada vencendo nos próximos 7 dias nem em atraso na sua carteira.', [{ label: 'Ver carteira', route: '/financiador/carteira' }]);
+      return { nodes: [h('div', h('strong', 'A vencer em 7 dias: '), av.n ? `${fmt.brl(av.valor)} em ${fmt.plural(av.n, 'título', 'títulos')} de ${fmt.plural(av.nOps, 'operação', 'operações')}: ${[...new Set(av.itens.map((x) => x.op.id))].slice(0, 4).join(', ')}.` : 'nenhum título.'),
+          h('div', { style: 'margin-top:6px' }, h('strong', 'Em atraso: '), atr.n ? `${fmt.brl(atr.valor)} em ${fmt.plural(atr.n, 'título', 'títulos')} de ${fmt.plural(atr.nOps, 'operação', 'operações')}, maior atraso de ${fmt.plural(atr.maiorAtrasoDias, 'dia', 'dias')}.` : 'nenhum título vencido sem pagamento.'),
+          h('div.small.muted', { style: 'margin-top:6px' }, E.met.janelaTexto(7))],
+        acts: [{ label: 'Ver carteira', primary: true, route: '/financiador/carteira' }] };
     }
     if (/vencida|regresso|recompra/.test(n)) {
       const venc = db.where('operacoes', (o) => o.financiadorId === orgId && ['vencida', 'parcial'].includes(o.status));
@@ -431,7 +452,7 @@
   function sacRoute(n, ctx) {
     const orgId = ctx.org.id;
     if (/pago.*semana|pagar|o que pago|venc/.test(n)) {
-      const sev = db.where('titulos', (t) => t.sacadoId === orgId && inWeek(t.vencimento) && !['liquidado', 'recomprado'].includes(t.status));
+      const sev = db.where('titulos', (t) => t.sacadoId === orgId && inWeek(t.vencimento) && !['liquidado', 'recomprado', 'pago_direto'].includes(t.status));
       const tot = C.round2(C.sum(sev, (t) => t.valor));
       if (!sev.length) return say('Nada vencendo esta semana para sua empresa.', [{ label: 'Ver títulos', route: '/sacado/titulos' }]);
       return { nodes: [`Esta semana: ${fmt.plural(sev.length, 'título', 'títulos')}, ${fmt.brl(tot)}.`, h('ul', { style: 'margin:6px 0 0 16px;list-style:disc' }, sev.slice(0, 5).map((t) => h('li.small', `${t.numero} · ${orgName(t.orgId)} · ${fmt.brl(t.valor)} · vence ${fmt.date(t.vencimento)}`)))],

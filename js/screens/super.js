@@ -101,7 +101,7 @@
         ui.kv([['Provedor', s.provedor], ['Região', s.regiao], ['Residência de dados', resBadge(s.residenciaBR)], ['Descrição', s.descricao],
           ['SLO de disponibilidade', fmt.pct(s.sloAlvo)], ['Disponibilidade (30 d)', fmt.pct(s.disp30d)],
           ['Orçamento de erro restante', bb.resto >= 0 ? fmt.pct(bb.resto) + ' de ' + fmt.pct(bb.orc) : 'estourado em ' + fmt.pct(-bb.resto), bb.resto >= 0 ? 'Margem antes de descumprir o SLO.' : 'O SLO de 30 dias foi descumprido.'],
-          ['Latência p95', Math.round(s.latP95ms) + ' ms'], ['Taxa de erro', fmt.pct(s.taxaErro)], ['Última checagem', fmt.rel(s.ultimaChecagem) + ' (' + fmt.datetime(s.ultimaChecagem) + ')']]),
+          ['Latência p95', Math.round(s.latP95ms) + ' ms'], ['Taxa de erro', fmt.pct(s.taxaErro)], ['Última checagem', fmt.relSimples(s.ultimaChecagem) + ' (' + fmt.datetime(s.ultimaChecagem) + ')']]),
         ui.progress(Math.max(0, Math.min(100, (bb.resto / bb.orc) * 100)), { tone: bb.resto >= 0 ? undefined : 'red', thin: true }));
     });
     const body = h('div.stack',
@@ -295,7 +295,7 @@
         alerts.length ? ui.card({ title: 'Alertas e pendências', subtitle: fmt.plural(alerts.length, 'item precisa', 'itens precisam') + ' da sua atenção, cada um com ação direta.', actions: [ui.badge(alerts.filter((a) => a.sev === 'alta').length + ' altas', 'red')] },
           h('div.stack.tight', alerts.map(alertItem))) : ui.card({ title: 'Alertas e pendências' }, ui.empty({ icon: 'circle-check', title: 'Tudo calmo', text: 'Nenhum alerta ativo: serviços operacionais, backups em dia e caixas livres.' })),
         ui.card({ title: 'Atividade recente da plataforma', subtitle: 'Entradas R3 e ações de plataforma na trilha, das mais novas às mais antigas.', actions: [ui.btn('Abrir trilha', { variant: 'ghost', size: 'sm', icon: 'scroll-text', route: '/ops/trilha' })] },
-          feed.length ? h('div.stack.tight', feed.map((e) => h('div.sup-feed', actorCell(e.actor), h('div.grow', h('div', e.resumo), h('div.small.muted', fmt.datetime(e.ts) + ' · ' + fmt.rel(e.ts))), ui.badge(e.classe, e.classe === 'R3' ? 'red' : e.classe === 'R2' ? 'amber' : 'neutral')))) : h('p.muted.small', 'Sem atividade de plataforma registrada.'))
+          feed.length ? h('div.stack.tight', feed.map((e) => h('div.sup-feed', actorCell(e.actor), h('div.grow', h('div', e.resumo), h('div.small.muted', fmt.datetime(e.ts) + ' · ' + fmt.relSimples(e.ts))), ui.badge(e.classe, e.classe === 'R3' ? 'red' : e.classe === 'R2' ? 'amber' : 'neutral')))) : h('p.muted.small', 'Sem atividade de plataforma registrada.'))
       ));
     };
     const box = ui.live(['servicos', 'incidentes', 'backups', 'titulares', 'aprovacoes', 'users', 'ledger', 'config', 'usoIA', 'modelosIA', 'operacoes', 'lances'], draw);
@@ -465,7 +465,7 @@
           ui.kpi({ label: 'Sem atualização há', display: fmt.dur(semUp), icon: 'history' }),
           ui.kpi({ label: 'Aviso ao cliente', display: i.avisoClientesEm ? 'enviado em ' + avisoH : 'pendente (' + avisoH + ' / 36 h)', icon: 'send' })),
         ui.card({ title: 'Escopo e causa', subtitle: (i.servicoIds || []).map((s) => (db.get('servicos', s) || {}).nome || s).join(', ') || 'Sem serviço vinculado' },
-          ui.kv([['Impacto', i.impacto], ['Causa provável', i.causa || 'Em apuração'], ['Abertura', fmt.datetime(i.inicioEm) + ' (' + fmt.rel(i.inicioEm) + ')'], i.resolvidoEm ? ['Resolução', fmt.datetime(i.resolvidoEm)] : null])),
+          ui.kv([['Impacto', i.impacto], ['Causa provável', i.causa || 'Em apuração'], ['Abertura', fmt.datetime(i.inicioEm) + ' (' + fmt.relSimples(i.inicioEm) + ')'], i.resolvidoEm ? ['Resolução', fmt.datetime(i.resolvidoEm)] : null])),
         ui.card({ title: 'Linha do tempo', subtitle: 'Notas em ordem, com autor e hora.' },
           ui.timeline(i.linha.map((l) => ({ title: l.texto, ts: l.ts, actor: l.autor, icon: 'message-circle' })))),
         i.status !== 'resolvido' ? ui.card({ title: 'Adicionar atualização', subtitle: 'Fica na linha do tempo com o seu nome.' }, updWrap,
@@ -480,7 +480,7 @@
             ui.toast('Atualização publicada', { type: 'ok', text: i.id });
           } }))) : null,
         i.status !== 'resolvido' ? ui.card({ title: 'Avisar clientes', subtitle: 'Compõe um aviso e envia a todas as orgs ativas. Fica registrado quando foi enviado.' },
-          h('p.small.muted', i.avisoClientesEm ? 'Último aviso em ' + fmt.datetime(i.avisoClientesEm) + ' (' + fmt.rel(i.avisoClientesEm) + ').' : 'Nenhum aviso enviado. Referência: avisar em até 36 h.'),
+          h('p.small.muted', i.avisoClientesEm ? 'Último aviso em ' + fmt.datetime(i.avisoClientesEm) + ' (' + fmt.relSimples(i.avisoClientesEm) + ').' : 'Nenhum aviso enviado. Referência: avisar em até 36 h.'),
           ui.btn(i.avisoClientesEm ? 'Reenviar aviso' : 'Avisar clientes', { variant: 'secondary', icon: 'send', onclick: () => avisarClientes(i.id) })) : null,
         i.status !== 'resolvido' ? null : (i.posmortem ? ui.card({ title: 'Pós-mortem', subtitle: 'Causa, correções e lições. Exigido para S1 e S2.' },
           ui.kv([['Causa raiz', i.posmortem.causa], ['Ações corretivas', i.posmortem.acoes], ['Lições', i.posmortem.licoes]])) : ui.callout({ tone: 'warn', title: 'Sem pós-mortem registrado', text: 'Incidentes S3 podem ser encerrados sem pós-mortem formal.' })),
@@ -549,7 +549,7 @@
   const AG_META = {
     'ag-docs': { risco: 'R1', max: 'autonomo' }, 'ag-prevalidacao': { risco: 'R2', max: 'assistido' },
     'ag-preco': { risco: 'R2', max: 'assistido' }, 'ag-credito': { risco: 'R2', max: 'assistido' },
-    'ag-conciliacao': { risco: 'R3', max: 'assistido' }, 'ag-cobranca': { risco: 'R1', max: 'autonomo' },
+    'ag-conciliacao': { risco: 'R3', max: 'assistido' }, 'ag-cobranca': { risco: 'R1', max: 'autonomo' }, 'ag-auditoria': { risco: 'R2', max: 'assistido' },
   };
   const NIVEIS = ['inativo', 'sombra', 'assistido', 'autonomo'];
   const maxPermitido = (ag) => ((AG_META[ag.id] || {}).max) || 'assistido';
@@ -675,6 +675,7 @@
           { key: 'nv', label: 'Nível', render: (a) => ui.badge(a.nivel, a.nivel === 'autonomo' ? 'violet' : a.nivel === 'assistido' ? 'blue' : a.nivel === 'sombra' ? 'neutral' : 'neutral', { dot: true }) },
           { key: 'max', label: 'Teto', mobile: 'hide', render: (a) => h('small', 'máx. ' + maxPermitido(a)) },
           { key: 'cl', label: 'Classe', mobile: 'hide', render: (a) => ui.badge(a.classe, a.classe === 'R3' ? 'red' : a.classe === 'R2' ? 'amber' : 'green') },
+          { key: 'nat', label: 'Natureza', mobile: 'hide', render: (a) => { const cs = db.where('capacidades', (c) => c.agenteId === a.id); if (!cs.length) return h('small.muted', '—'); const n = (m) => cs.filter((c) => c.modo === m).length; return h('a.link.small', { href: '#/super/determinismo' }, [n('cascata') ? n('cascata') + ' regra primeiro' : null, n('sombra') ? n('sombra') + ' em sombra' : null, n('llm') ? n('llm') + ' só LLM' : null].filter(Boolean).join(' · ')); } },
           { key: 'ex', label: '30 d', align: 'right', mobile: 'hide', render: (a) => h('small.nowrap', (a.metricas ? a.metricas.execucoes30d : 0) + ' exec.') },
           { key: 'ac', label: 'Ações', render: (a) => h('div.row', ui.btn('Nivelar', { size: 'sm', variant: 'ghost', onclick: () => nivelarAgente(a.id) }),
             a.nivel === 'inativo' ? ui.btn('Retomar', { size: 'sm', variant: 'secondary', onclick: () => pausarAgente(a.id, false) }) : ui.btn('Pausar', { size: 'sm', variant: 'ghost', onclick: () => pausarAgente(a.id, true) })) },

@@ -74,7 +74,8 @@
     }
     return String(v);
   }
-  const CONFIG_ROT = { selicAa: 'SELIC (% a.a.)', taxaAcessoMensal: 'Taxa de Acesso mensal', premiacaoMinima: 'Piso de premiação', firmezaHoras: 'Firmeza da oferta', carenciaMeses: 'Carência (meses)', premiacaoIndicacao: 'Premiação indicação', premiacaoGestao: 'Premiação gestão', inatividadeDias: 'Janela de atividade', premiacaoJanelaMeses: 'Janela da premiação' };
+  const CONFIG_ROT = { selicAa: 'SELIC (% a.a.)', taxaAcessoMensal: 'Taxa de Acesso mensal', premiacaoMinima: 'Piso de premiação', firmezaHoras: 'Firmeza da oferta', carenciaMeses: 'Carência (meses)', premiacaoIndicacao: 'Premiação indicação', premiacaoGestao: 'Premiação gestão', inatividadeDias: 'Janela de atividade', premiacaoJanelaMeses: 'Janela da premiação', auditoria: 'Critérios de migração para regra' };
+  const AUD_EXIGE = (c) => c === 'R2' || c === 'R3';
 
   /** Renderizador genérico antes e depois: chave e valor, linhas alteradas com destaque (sem faixa lateral). */
   function diffKv(antes, depois, rotulos) {
@@ -760,6 +761,16 @@
         h('p.small', h('strong', 'Efeito esperado: '), p.efeito || '—'),
         a.tipo === 'calibracao_economica' ? h('p.small.muted', 'Econômico: precisa da assinatura de dois Superadmins. Vale a partir de uma data futura, depois do aviso aos afetados, e pode ser revertido.') : null);
     }
+    if (a.tipo === 'migracao_regra' || a.tipo === 'migracao_regra_r3') {
+      const m = db.get('migracoes', p.migId); const pend = m && p.direcao === 'para_regra' ? m.divergencias.filter((d) => !d.revisada).length : 0;
+      return h('div.stack.tight', diffKv(a.antes, a.depois),
+        h('p.small', h('strong', 'Evidência: '), (p.evidencia || []).join('; ')),
+        h('p.small', h('strong', 'Efeito esperado: '), p.efeito || '—'),
+        p.direcao === 'para_regra' ? h('p.small', h('strong', 'Divergências: '), (p.divergencias || []).length ? `${(p.divergencias || []).length} listada(s), ${pend ? pend + ' por revisar' : 'todas revisadas'}.` : 'nenhuma.') : null,
+        pend && AUD_EXIGE(p.classe) ? h('p.small.muted', 'Em R2 e R3 a aprovação só é possível com todas as divergências revisadas, em Determinismo.') : null,
+        a.tipo === 'migracao_regra_r3' ? h('p.small.muted', 'Dinheiro, taxa, cessão ou conta: precisa da assinatura de dois Superadmins e vale a partir do próximo dia útil.') : null,
+        ui.link('Abrir em Determinismo →', '/super/determinismo'));
+    }
     return diffKv(a.antes, a.depois);
   }
 
@@ -772,6 +783,7 @@
     if (a.tipo === 'fatura_isentar') return 'Fatura marcada como isenta.';
     if (a.tipo === 'comunicado') return 'Comunicado publicado para as empresas do segmento, com ciência por empresa.';
     if (a.tipo === 'calibracao' || a.tipo === 'calibracao_economica') return 'Parâmetro calibrado, com vigência a partir do próximo dia útil (ou de uma data futura, nos econômicos).';
+    if (a.tipo === 'migracao_regra' || a.tipo === 'migracao_regra_r3') return (a.payload || {}).direcao === 'para_llm' ? 'Regra fora de vigor: o LLM volta a tratar a capacidade.' : 'Regra em cascata: resolve primeiro e o LLM trata o resíduo (R3 vale a partir do próximo dia útil).';
     return 'Efeito aplicado.';
   }
 
@@ -779,19 +791,21 @@
     return ui.empty({ icon: tab === 'pendentes' ? 'circle-check' : 'stamp', title: tab === 'pendentes' ? 'Nada pendente' : 'Nada por aqui', text: tab === 'pendentes' ? 'Todas as solicitações foram decididas. Bom trabalho de quatro olhos.' : 'Ajuste os filtros para ver outras solicitações.' });
   }
   function pgAprovacoes(ctx) {
-    const tabs = ['pendentes', 'decididas', 'expiradas', 'todas'];
+    const tabs = ['pendentes', 'decididas', 'expiradas', 'canceladas', 'todas'];
     const st = { tab: tabs.includes(ctx.query.tab) ? ctx.query.tab : 'pendentes', tipo: 'todos', classe: 'todas', sol: 'todos' };
     const bar = h('div');
     const listaBox = h('div');
     const todas = () => db.all('aprovacoes').slice().sort((a, b) => b.solicitadoEm - a.solicitadoEm);
-    const porTab = (t) => todas().filter((a) => t === 'todas' ? true : t === 'pendentes' ? a.status === 'pendente' : t === 'decididas' ? ['aprovada', 'rejeitada'].includes(a.status) : a.status === 'expirada');
+    const ABA = { pendente: 'pendentes', aprovada: 'decididas', rejeitada: 'decididas', expirada: 'expiradas', cancelada: 'canceladas' };
+    const porTab = (t) => todas().filter((a) => t === 'todas' ? !!ABA[a.status] : ABA[a.status] === t);
     function drawBar() {
       C.clear(bar);
       bar.append(ui.tabs({ value: st.tab, items: [
         { id: 'pendentes', label: 'Pendentes', icon: 'hourglass', count: porTab('pendentes').length },
         { id: 'decididas', label: 'Decididas', icon: 'stamp', count: porTab('decididas').length },
         { id: 'expiradas', label: 'Expiradas', icon: 'calendar', count: porTab('expiradas').length },
-        { id: 'todas', label: 'Todas', icon: 'list', count: todas().length },
+        { id: 'canceladas', label: 'Canceladas', icon: 'ban', count: porTab('canceladas').length },
+        { id: 'todas', label: 'Todas', icon: 'list', count: porTab('todas').length },
       ], onChange: (v) => { st.tab = v; drawLista(); } }));
     }
     function filtra() {
@@ -844,8 +858,8 @@
         h('div.row.nowrap', ui.btn('Rejeitar', { size: 'sm', variant: 'ghost', disabled: souSolicitante, title: souSolicitante ? 'Dois olhos: outra pessoa precisa decidir' : 'Recusar com motivo', onclick: () => rejeitarFlow(a) }),
           ui.btn(t.dupla && !ass.length ? 'Assinar (1 de 2)' : t.dupla ? 'Assinar e aplicar (2 de 2)' : 'Aprovar', { size: 'sm', variant: 'primary', icon: 'check', disabled: trava, title: souSolicitante ? 'Dois olhos: outra pessoa precisa aprovar' : jaAssinei ? 'Você já assinou: falta outro Superadmin' : 'Aplicar o efeito e registrar na trilha', onclick: () => aprovarFlow(a) })),
           souSolicitante ? h('p.small.sgv-dois', 'Dois olhos: quem solicitou não pode decidir. Outra pessoa Superadmin precisa aprovar.') : jaAssinei ? h('p.small.sgv-dois', 'Você já assinou. Falta a assinatura de outro Superadmin.') : null)
-      : h('div.sgv-aprfoot', ui.badge(a.status === 'aprovada' ? 'Aprovada' : a.status === 'rejeitada' ? 'Rejeitada' : 'Expirada', a.status === 'aprovada' ? 'green' : a.status === 'rejeitada' ? 'red' : 'neutral', { dot: true }),
-        h('div.small.muted', decidida ? `Por ${nomeUser(a.decididoPor)} em ${fmt.datetime(a.decididoEm)}${a.motivoDecisao ? ': ' + a.motivoDecisao : ''}` : `Expirou em ${fmt.datetime(a.expiraEm)} sem decisão`));
+      : h('div.sgv-aprfoot', ui.badge(a.status === 'aprovada' ? 'Aprovada' : a.status === 'rejeitada' ? 'Rejeitada' : a.status === 'cancelada' ? 'Cancelada' : 'Expirada', a.status === 'aprovada' ? 'green' : a.status === 'rejeitada' ? 'red' : 'neutral', { dot: true }),
+        h('div.small.muted', decidida ? `Por ${nomeUser(a.decididoPor)} em ${fmt.datetime(a.decididoEm)}${a.motivoDecisao ? ': ' + a.motivoDecisao : ''}` : a.status === 'cancelada' ? `Cancelada por ${nomeUser(a.decididoPor)} em ${fmt.datetime(a.decididoEm)}${a.motivoDecisao ? ': ' + a.motivoDecisao : ''}` : `Expirou em ${fmt.datetime(a.expiraEm)} sem decisão`));
     return ui.card({ class: 'sgv-apr' },
       h('div.sgv-aprhead', ui.badge(tipoLabel(a.tipo), 'blue'), classeBadge(a.classe),
         a.status === 'pendente' ? ui.countdown(a.expiraEm, { prefix: 'expira em' }) : h('span.mono.small.muted', a.id)),

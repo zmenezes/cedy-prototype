@@ -38,6 +38,9 @@
 .ops-excl { width: 100%; }
 .ops-excl[hidden] { display: none; }
 .ops-rateio { min-width: 150px; max-width: 200px; margin-left: auto; }
+.ops-rateio-eco { margin-top: 4px; text-align: right; overflow-wrap: anywhere; } .ops-rateio-eco:empty { display: none; }
+.ops-rateio-dica { margin: 0 0 var(--s-3); } .ops-rateio-dica svg { display: inline-block; vertical-align: -2px; margin-right: 4px; }
+.confirm-ciencia { padding: var(--s-3); border: 1px solid var(--amber-tint); border-radius: var(--r-md); background: var(--surface-2); }
 .ops-btn-danger { color: var(--red-ink); border-color: var(--red-tint); background: var(--surface); }
 .ops-btn-danger:hover:not(:disabled) { background: var(--red-tint); }
 

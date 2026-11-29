@@ -26,7 +26,7 @@
   /** Papéis internos da Cedy (user.papel quando a empresa é a Cedy). Perfil admin da Mesa = líder: todas as permissões operacionais, nunca as de plataforma. */
   C.OPS_PAPEIS = {
     super: { label: 'Superadmin', perms: ['*'], desc: 'Configura a plataforma, aprova alterações críticas e acessa dados e saúde.' },
-    mesa: { label: 'Analista da Mesa de Operações', perms: ['ops.lote', 'ops.agentes', 'ops.config.solicitar', 'ops.com.atender'], desc: 'Valida lotes de títulos, decide propostas dos agentes e atende chamados de operações.' },
+    mesa: { label: 'Analista da Mesa de Operações', perms: ['ops.lote', 'ops.agentes', 'ops.cessao', 'ops.config.solicitar', 'ops.com.atender'], desc: 'Valida lotes de títulos, decide propostas dos agentes, encerra cessões sem as duas assinaturas e atende chamados de operações.' },
     conciliadora: { label: 'Analista da Mesa Conciliadora', perms: ['ops.conciliar', 'ops.config.solicitar', 'ops.com.atender'], desc: 'Resolve parciais, empates e créditos sem fonte e atende chamados de conciliação.' },
     compliance: { label: 'Compliance e risco', perms: ['ops.kyc', 'ops.suspender', 'ops.agentes', 'ops.config.solicitar', 'ops.com.atender', 'ops.com.moderar', 'ops.com.ler_pares'], desc: 'Aprova cadastros, suspende empresas, acompanha alertas e modera conversas.' },
     financeiro: { label: 'Financeiro', perms: ['ops.faturar', 'ops.config.solicitar', 'ops.com.atender'], desc: 'Fechamento mensal, faturas de TS e premiações; atende chamados de faturamento.' },
@@ -34,6 +34,7 @@
     auditor: { label: 'Auditor', perms: [], desc: 'Leitura da trilha e dos cadastros, sem ações.' },
   };
   C.OPS_PERMS = { 'ops.lote': 'Validar lotes', 'ops.conciliar': 'Resolver casos de conciliação', 'ops.kyc': 'Aprovar cadastros (KYC)', 'ops.suspender': 'Suspender e reativar empresas', 'ops.agentes': 'Decidir propostas dos agentes', 'ops.faturar': 'Fechamento, faturas e premiações', 'ops.config.solicitar': 'Solicitar alteração de configuração', 'ops.verComo': 'Entrar em "ver como" (auditado)', 'ops.suporte': 'Atender clientes', 'ops.config.aplicar': 'Aplicar configuração, programas e autonomia (Superadmin)', 'ops.com.atender': 'Atender chamados e conversas da sua fila', 'ops.com.moderar': 'Moderar: alertas de contato, denúncias e redação', 'ops.com.comunicar': 'Emitir comunicados informativos', 'ops.com.ler_pares': 'Ler conversas entre clientes, com motivo' };
+  C.OPS_PERMS['ops.cessao'] = 'Encerrar cessões sem as duas assinaturas (motivo obrigatório)';
   /** Perfil dentro da organização: admin | operador | leitor */
   const PERMS = { admin: ['ver', 'operar', 'aceitar', 'lance', 'publicar', 'assinar', 'pagar', 'importar', 'admin'], operador: ['ver', 'operar', 'aceitar', 'lance', 'publicar', 'assinar', 'pagar', 'importar'], leitor: ['ver'] };
   PERMS.subparceiro = ['ver', 'convidar'];
@@ -53,6 +54,11 @@
   C.cannotMsg = (perm) => { const u = session.user() || {}; if (session.get() && session.get().impersonando) return 'Modo "ver como": somente leitura.'; if (perm.indexOf('ops.') === 0) return `${(C.OPS_PAPEIS[u.papel] || {}).label || 'Seu papel'} não tem a permissão "${C.OPS_PERMS[perm] || perm}". ${perm === 'ops.config.aplicar' ? 'Só o Superadmin aplica; use Solicitar alteração.' : 'Peça ao líder da Mesa ou ao Superadmin.'}`; return `O perfil ${u.perfil || ''} não tem permissão para esta ação (${perm}). Peça a um administrador da empresa.`; };
   /** botão/ação que respeita permissão */
   C.guard = (perm, fn) => (...a) => { if (!C.can(perm)) { ui.toast('Sem permissão', { type: 'warn', text: C.cannotMsg(perm) }); return; } return fn(...a); };
+  /** Selo de status da operação para a visão de quem olha (cedente ou financiador): em cessão, o rótulo vem do contrato (E.faltaAssinar). */
+  const KIND_CESSAO = { cedente: 'cessaoCedente', financiador: 'cessaoFinanciador' };
+  const visaoDe = (v) => v || (session.get() || {}).role;
+  C.opStatus = (op, visao, o) => (op && op.status === 'cessao' && KIND_CESSAO[visaoDe(visao)] && C.engine ? ui.status(KIND_CESSAO[visaoDe(visao)], C.engine.faltaAssinar(op), o) : ui.status('operacao', op && op.status, o));
+  C.opStatusLabel = (op, visao) => (op && op.status === 'cessao' && KIND_CESSAO[visaoDe(visao)] && C.engine ? ui.statusLabel(KIND_CESSAO[visaoDe(visao)], C.engine.faltaAssinar(op)) : ui.statusLabel('operacao', op && op.status));
 
   /* ------------------------------ navegação ------------------------------ */
   const NAV = {
@@ -60,7 +66,7 @@
       { group: null, items: [
         { id: 'inicio', label: 'Início', icon: 'house', path: '/cedente', mobile: 1, exact: true },
         { id: 'titulos', label: 'Meus títulos', short: 'Títulos', icon: 'receipt-text', path: '/cedente/titulos', mobile: 2 },
-        { id: 'operacoes', label: 'Operações', icon: 'repeat', path: '/cedente/operacoes', mobile: 3, badge: () => db.where('operacoes', (o) => o.cedenteId === session.get().orgId && (['cessao'].includes(o.status) || (o.status === 'aberta' && C.engine.melhorLance(o.id)))).length },
+        { id: 'operacoes', label: 'Operações', icon: 'repeat', path: '/cedente/operacoes', mobile: 3, badge: () => db.where('operacoes', (o) => o.cedenteId === session.get().orgId && C.engine.precisaAcaoCedente(o)).length },
         { id: 'conta', label: 'Conta e recebimentos', short: 'Conta', icon: 'wallet', path: '/cedente/conta', mobile: 4, badge: () => db.where('extrato', (x) => x.orgId === session.get().orgId && x.status === 'pendente_mesa').length },
       ] },
       { group: 'Gestão', items: [
@@ -126,6 +132,7 @@
       { group: 'Plataforma', items: [
         { id: 'agentes', label: 'Agentes e autonomia', icon: 'sparkles', path: '/ops/agentes', badge: () => db.where('propostas', (p) => p.status === 'pendente').length },
         { id: 'trilha', label: 'Trilha de decisões', icon: 'scroll-text', path: '/ops/trilha' },
+        { id: 'cessoes', label: 'Cessões', icon: 'file-signature', path: '/ops/cessoes', badge: () => db.where('operacoes', (o) => o.status === 'cessao').length },
         { id: 'empresas', label: 'Empresas', icon: 'building-2', path: '/ops/empresas' },
         { id: 'faturamento', label: 'Faturamento e premiações', icon: 'receipt', path: '/ops/faturamento' },
         { id: 'programas', label: 'Programas de produto', icon: 'layers', path: '/ops/programas' },
@@ -187,8 +194,26 @@
   const comBadge = () => { const E = C.engine; return E.com ? db.where('alertasContato', (a) => ['aberto', 'em_analise'].includes(a.status)).length + db.where('denuncias', (d) => ['pendente', 'em_analise'].includes(d.status)).length : 0; };
   NAV.ops[1].items.push({ id: 'comunicacao', label: 'Comunicação', icon: 'megaphone', path: '/ops/comunicacao', badge: comBadge });
   NAV.superadmin[3].items.splice(3, 0, { id: 'comunicacao', label: 'Saúde da comunicação', icon: 'messages-square', path: '/super/comunicacao' });
-  NAV.superadmin[3].items.splice(4, 0, { id: 'calibracao', label: 'Calibração', icon: 'sliders-horizontal', path: '/super/calibracao', badge: () => (C.engine.ia && C.engine.ia.cal ? db.where('recomendacoes', (r) => r.status === 'pedido').length : 0) });
+  NAV.superadmin[3].items.splice(4, 0, { id: 'calibracao', label: 'Calibração', icon: 'sliders-horizontal', path: '/super/calibracao', badge: () => (C.engine.ia && C.engine.ia.cal ? C.engine.ia.cal.pedidosAbertos().length : 0) });
+  NAV.superadmin[3].items.splice(5, 0, { id: 'determinismo', label: 'Determinismo', icon: 'list-checks', path: '/super/determinismo', badge: () => (C.engine.ia && C.engine.ia.aud ? db.where('migracoes', (m) => m.status === 'pedido' || (m.devolucao && m.devolucao.status === 'pedido')).length : 0) });
+  // D14: Contratos e termos (todos os clientes) e Parâmetros por nível (Mesa e Superadmin)
+  const ctBadge = () => { const s = session.get(); const E = C.engine; return s && E.pac ? E.pac.pendentes(s.orgId).length : 0; };
+  ['cedente', 'financiador', 'originador', 'sacado'].forEach((r) => { const it = NAV[r][1].items; it.splice(it.length - 2, 0, { id: 'contratos', label: 'Contratos e termos', icon: 'file-signature', path: '/' + r + '/contratos', badge: ctBadge }); });
+  NAV.ops[1].items.push({ id: 'contratos', label: 'Contratos e termos', icon: 'file-signature', path: '/ops/contratos' }, { id: 'parametros', label: 'Parâmetros por nível', icon: 'sliders-horizontal', path: '/ops/parametros' });
+  NAV.superadmin[1].items.push({ id: 'contratos', label: 'Contratos e termos', icon: 'file-signature', path: '/ops/contratos' });
+  const cobBadge = () => db.where('apoiosCobranca', (a) => a.status !== 'encerrado').length + db.where('cobrancas', (c) => c.status === 'aguarda_mesa').length + db.where('repactuacoes', (r) => r.reembolso && r.reembolso.status === 'pendente').length;
+  NAV.ops[0].items.push({ id: 'cobranca', label: 'Cobrança', icon: 'bell-ring', path: '/ops/cobranca', badge: cobBadge });
+  NAV.superadmin[1].items.push({ id: 'cobranca', label: 'Cobrança', icon: 'bell-ring', path: '/ops/cobranca', badge: cobBadge });
+  NAV.superadmin[3].items.splice(1, 0, { id: 'parametros', label: 'Parâmetros por nível', icon: 'sliders-horizontal', path: '/ops/parametros' });
+  // D12: checagem do título e autonomia da Mesa (Superadmin, junto de Parâmetros por nível)
+  NAV.superadmin[3].items.splice(2, 0, { id: 'checagem', label: 'Checagem do título', icon: 'list-checks', path: '/super/checagem' }, { id: 'mesa-autonomia', label: 'Autonomia da Mesa', icon: 'scale', path: '/super/mesa-autonomia' });
   C.NAV = NAV;
+  /* D11: rótulos do menu seguem o vocabulário da empresa (só apresentação; o termo canônico segue nos contratos e na trilha) */
+  [['cedente', 'meusTitulos'], ['sacado', 'titulosAPagar']].forEach(([r, k]) => NAV[r].forEach((g) => g.items.forEach((it) => {
+    if (it.id !== 'titulos') return;
+    Object.defineProperty(it, 'label', { get: () => C.t(k), enumerable: true, configurable: true });
+    Object.defineProperty(it, 'short', { get: () => C.t('titulo', { plural: true, cap: true }), enumerable: true, configurable: true });
+  })));
   const flat = (role) => (NAV[role] || []).flatMap((g) => g.items);
 
   /* ---------------------------- fundo com parallax ----------------------- */
@@ -237,7 +262,7 @@
 
   /** Faixas de aviso globais: modo "ver como" (auditado, só leitura) e mercado pausado/manutenção */
   function buildBanners() {
-    return ui.live(['session', 'config', 'users', 'comunicados', 'ciencias', 'servicos'], () => {
+    return ui.live(['session', 'config', 'users', 'comunicados', 'ciencias', 'servicos', 'aceitesContrato', 'modulosContrato'], () => {
       const out = []; const sess = session.get(); const cfg = db.cfg();
       if (sess && sess.impersonando) {
         const im = sess.impersonando; const u = session.user(); const o = session.org();
@@ -246,6 +271,7 @@
       if (cfg.manutencao && cfg.manutencao.ativo) out.push(h('div.banner.banner-warn', { role: 'status' }, icon('triangle-alert', 16), h('span.banner-t', h('strong', 'Manutenção programada: '), cfg.manutencao.msg || 'a plataforma pode oscilar.'), cfg.manutencao.ate ? h('span.small', 'até ' + fmt.datetime(cfg.manutencao.ate)) : null));
       if (cfg.mercadoPausado) out.push(h('div.banner.banner-warn', { role: 'status' }, icon('octagon-pause', 16), h('span.banner-t', h('strong', 'Mercado pausado pela plataforma: '), 'novas operações e lances estão suspensos. Operações em andamento seguem normalmente.')));
       if (C.comUI && C.comUI.faixas) C.comUI.faixas().forEach((f) => out.push(f));
+      if (C.contratosUI && C.contratosUI.faixas) C.contratosUI.faixas().forEach((f) => out.push(f));
       return out;
     }, { class: 'banners' });
   }
@@ -330,17 +356,22 @@
     const jumps = [['+15 min', 15 * 60e3], ['+1 h', 3600e3], ['+3 h (fim da firmeza)', 3 * 3600e3], ['+1 dia', 86400e3], ['+7 dias', 7 * 86400e3], ['+30 dias', 30 * 86400e3]];
     const toTime = (hh, mm) => { const t = cal().sp(cl.now()); let ts = cal().spTs(t.y, t.m, t.d, hh, mm); if (ts <= cl.now()) ts = cal().nextUtil(cl.now(), hh, mm); cl.set(ts); };
     const cal = () => C.cal;
+    const saltar = (mover) => {
+      const n0 = C.store.ledger.all().length; mover(); C.engine.tick();
+      const n = C.store.ledger.all().length - n0;
+      ui.toast('Relógio: ' + fmt.datetime(cl.now()), { type: 'info', text: n ? `${fmt.plural(n, 'evento novo na trilha', 'eventos novos na trilha')} (vencimentos, expirações e extrato simulado).` : 'Nenhum evento novo na trilha: nada venceu nem expirou neste intervalo.' });
+    };
     const body = h('div.demo',
       ui.callout({ tone: 'info', title: 'Protótipo sem servidor', text: 'Os dados ficam no seu navegador. Aqui você controla o tempo e o mercado para testar regras de prazo, firmeza, corte das 14h30 e vencimentos.' }),
       ui.card({ title: 'Relógio de simulação', subtitle: 'Fuso de Brasília. Avançar dispara vencimentos, expiração e extrato bancário simulado.' },
         ui.live([], () => h('div.demo-now', icon('clock', 18), h('strong', fmt.dateLong(cl.now())), h('span', fmt.time(cl.now()) + ' · ' + (cal().isUtil(cl.now()) ? 'dia útil' : 'sem expediente')))),
-        h('div.demo-jumps', jumps.map(([l, ms]) => ui.btn(l, { size: 'sm', onclick: () => { cl.advance(ms); C.engine.tick(); } }))),
-        h('div.demo-jumps', ui.btn('Ir para 14h25 (antes do corte)', { size: 'sm', onclick: () => { toTime(14, 25); C.engine.tick(); } }), ui.btn('Ir para 14h35 (depois do corte)', { size: 'sm', onclick: () => { toTime(14, 35); C.engine.tick(); } }), ui.btn('Próximo dia útil 8h', { size: 'sm', onclick: () => { cl.set(cal().nextUtil(cl.now(), 8, 0)); C.engine.tick(); } }),
-          ui.btn('Fim do próximo vencimento', { size: 'sm', onclick: () => { const t = db.all('titulos').filter((x) => x.status === 'cedido' && x.vencimento > cl.now()).sort((a, b) => a.vencimento - b.vencimento)[0]; if (t) { cl.set(cal().spTs(cal().sp(t.vencimento).y, cal().sp(t.vencimento).m, cal().sp(t.vencimento).d, 12, 0)); C.engine.tick(); } else ui.toast('Nenhum título cedido a vencer'); } }))),
+        h('div.demo-jumps', jumps.map(([l, ms]) => ui.btn(l, { size: 'sm', onclick: () => saltar(() => cl.advance(ms)) }))),
+        h('div.demo-jumps', ui.btn('Ir para 14h25 (antes do corte)', { size: 'sm', onclick: () => saltar(() => toTime(14, 25)) }), ui.btn('Ir para 14h35 (depois do corte)', { size: 'sm', onclick: () => saltar(() => toTime(14, 35)) }), ui.btn('Próximo dia útil 8h', { size: 'sm', onclick: () => saltar(() => cl.set(cal().nextUtil(cl.now(), 8, 0))) }),
+          ui.btn('Fim do próximo vencimento', { size: 'sm', onclick: () => { const t = db.all('titulos').filter((x) => x.status === 'cedido' && x.vencimento > cl.now()).sort((a, b) => a.vencimento - b.vencimento)[0]; if (t) saltar(() => cl.set(cal().spTs(cal().sp(t.vencimento).y, cal().sp(t.vencimento).m, cal().sp(t.vencimento).d, 12, 0))); else ui.toast('Nenhum título cedido a vencer', { type: 'warn', text: 'Não há título cedido com vencimento futuro: o relógio não foi alterado.' }); } }))),
       ui.card({ title: 'Mercado e Mesa' },
         ui.switch({ label: 'Mercado simulado dando lances', hint: 'Outros financiadores cobrem ofertas abertas (dentro das próprias políticas).', checked: prefs.market, onChange: (v) => prefs.setMarket(v) }),
-        h('div.sp-3'), ui.switch({ label: 'Mesa de Operações simulada', hint: 'Aprova lotes sem erro ao fim do SLA se ninguém decidir antes.', checked: db.cfg().mesaSimulada, onChange: (v) => db.setCfg({ mesaSimulada: v }) }),
-        h('div.sp-3'), h('div.demo-jumps', ui.btn('Forçar lance de mercado', { size: 'sm', icon: 'gavel', onclick: () => C.engine.mercadoTick(true) }), ui.btn('Gerar crédito de sacado', { size: 'sm', icon: 'banknote', onclick: () => demoCredit() }))),
+        h('div.sp-3'), ui.switch({ label: 'Mesa de Operações simulada (somente demonstração)', hint: 'Aprova lotes sem erro ao fim do SLA se ninguém decidir antes. Desligada por padrão: o padrão do piloto é a pessoa decidir sempre.', checked: db.cfg().mesaSimulada, onChange: (v) => db.setCfg({ mesaSimulada: v }) }),
+        h('div.sp-3'), h('div.demo-jumps', ui.btn('Forçar lance de mercado', { size: 'sm', icon: 'gavel', onclick: () => { const r = C.engine.mercadoTick(true); ui.toast(r.ok ? 'Lance de mercado dado' : 'Nenhum lance dado', { type: r.ok ? 'success' : 'warn', text: r.ok ? `${r.financiador} ofertou ${fmt.taxa(r.taxaAm)} em ${r.opId}${r.aceiteAutomatico ? '; o aceite automático fechou a operação' : ''}.` : r.motivo }); } }), ui.btn('Gerar crédito de sacado', { size: 'sm', icon: 'banknote', onclick: () => demoCredit() }))),
       C.comUI && C.comUI.demoCard ? C.comUI.demoCard() : null,
       ui.card({ title: 'Dados' }, h('p.muted', 'Restaura as empresas, títulos, operações e a trilha ao estado inicial.'), ui.btn('Restaurar dados de demonstração', { variant: 'danger', icon: 'rotate-ccw', onclick: async () => { if (await ui.confirm({ title: 'Restaurar dados?', text: 'Tudo o que você fez neste navegador será descartado.', tone: 'danger', confirmLabel: 'Restaurar' })) { C.store.reset(C.seed.build); C.router.resetStack(); C.auth.logout(true); } } })));
     ui.drawer({ title: 'Painel de demonstração', icon: 'wand-sparkles', body, size: 'md' });
@@ -363,7 +394,7 @@
       flat(C.shellKey()).forEach((i) => out.push({ k: 'Ir para', label: i.label, icon: i.icon, go: i.path }));
       out.push({ k: 'Ação', label: 'Abrir assistente', icon: 'sparkles', run: () => C.assistant && C.assistant.open() }, { k: 'Ação', label: 'Painel de demonstração', icon: 'wand-sparkles', run: openDemo }, { k: 'Ação', label: 'Alternar tema claro/escuro', icon: 'moon', run: () => prefs.setTheme(prefs.theme === 'dark' ? 'light' : 'dark') });
       const own = (o) => role === 'ops' || o.cedenteId === me.orgId || o.financiadorId === me.orgId || (role === 'financiador' && o.status === 'aberta');
-      db.all('operacoes').filter(own).slice(0, 80).forEach((o) => out.push({ k: 'Operação', label: `${o.id} · ${fmt.brl(o.face, { round: true })}`, hint: ui.statusLabel('operacao', o.status), icon: 'repeat', go: role === 'financiador' ? (o.status === 'aberta' ? '/financiador/vitrine/' : '/financiador/operacoes/') + o.id : role === 'ops' ? '/ops/empresas/' + o.cedenteId : '/cedente/operacoes/' + o.id }));
+      db.all('operacoes').filter(own).slice(0, 80).forEach((o) => out.push({ k: 'Operação', label: `${o.id} · ${fmt.brl(o.face, { round: true })}`, hint: C.opStatusLabel(o, role), icon: 'repeat', go: role === 'financiador' ? (o.status === 'aberta' ? '/financiador/vitrine/' : '/financiador/operacoes/') + o.id : role === 'ops' ? '/ops/empresas/' + o.cedenteId : '/cedente/operacoes/' + o.id }));
       if (role === 'cedente') db.all('titulos').filter((t) => t.orgId === me.orgId).forEach((t) => out.push({ k: 'Título', label: `${t.numero} · ${fmt.brl(t.valor, { round: true })}`, hint: (db.get('orgs', t.sacadoId) || {}).fantasia, icon: 'receipt-text', go: '/cedente/titulos?q=' + encodeURIComponent(t.numero) }));
       if (role === 'ops') db.all('orgs').filter((o) => o.kind !== 'cedy').forEach((o) => out.push({ k: 'Empresa', label: o.fantasia || o.nome, hint: o.kind, icon: 'building-2', go: '/ops/empresas/' + o.id }));
       return out;

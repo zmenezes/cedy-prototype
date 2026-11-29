@@ -1,0 +1,62 @@
+/* Cedy, estilos das telas d11 (liquidação, documento de pagamento, cadeia do título). Prefixo de classe: d11-. */
+
+/* ---------------------------- cadeia do título ---------------------------- */
+.d11-cadeia { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: var(--s-2); }
+.d11-no { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--s-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); overflow-wrap: anywhere; }
+.d11-no.is-atual { background: var(--blue-tint); border-color: var(--blue-tint-2); }
+.d11-no.is-oculto .d11-no-n { color: var(--ink-3); font-style: italic; }
+.d11-no-r { color: var(--ink-3); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.04em; }
+.d11-no-n { font-size: var(--fs-md); color: var(--ink); }
+.d11-regra { display: flex; gap: 4px; align-items: flex-start; margin-top: var(--s-1); color: var(--blue-ink); }
+.d11-seta { align-self: center; color: var(--ink-4); display: inline-flex; }
+.d11-kv { margin-top: var(--s-1); }
+.d11-avisos { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--surface-2); border-radius: var(--r-md); }
+.d11-aviso { display: flex; justify-content: space-between; gap: var(--s-3); align-items: center; flex-wrap: wrap; }
+.d11-aviso .badge { white-space: normal; max-width: 100%; height: auto; text-align: left; }
+@media (max-width: 859px) {
+  .d11-cadeia { grid-template-columns: minmax(0, 1fr); }
+  .d11-seta { justify-self: center; transform: rotate(90deg); }
+}
+
+/* -------------------------- Pague com este boleto ------------------------- */
+.d11-pague { background: var(--surface); border: 1px solid var(--blue-tint-2); border-left: 4px solid var(--blue); border-radius: var(--r-md); padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
+.d11-pague[data-pronto="0"] { border-left-color: var(--amber); border-color: var(--line); }
+.d11-pague-h { display: flex; gap: var(--s-3); align-items: center; }
+.d11-pague-ic { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center; border-radius: var(--r-sm); background: var(--blue-tint); color: var(--blue-ink); flex: none; }
+.d11-tits { display: flex; flex-direction: column; }
+.d11-tit { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.d11-tit:first-child { border-top: 0; padding-top: 0; }
+.d11-tit-h { display: flex; gap: var(--s-3); align-items: baseline; flex-wrap: wrap; }
+.d11-copy { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); background: var(--surface-2); border: 1px dashed var(--line-strong); border-radius: var(--r-sm); padding: var(--s-2) var(--s-3); min-width: 0; }
+.d11-copy > div { min-width: 0; overflow-wrap: anywhere; }
+.d11-val { font-weight: 600; font-size: var(--fs-md); }
+.d11-pague .row.wrap, .d11-aviso .row.wrap { flex-wrap: wrap; }
+.d11-modoc { margin-bottom: var(--s-2); }
+.d11-motivos { margin: var(--s-1) 0 0 var(--s-4); padding: 0; list-style: disc; color: var(--red-ink); }
+.d11-regra-conc { display: inline-flex; align-items: center; gap: var(--s-1); flex-wrap: wrap; }
+
+/* --------------------------- boleto e QR simulados ------------------------ */
+/* o boleto simulado é papel: fica claro e escuro de tinta nos dois temas */
+.d11-boleto, .d11-qrbox { --d11-papel: oklch(1 0 0); --d11-tinta: oklch(0.17 0 0); --d11-tinta-2: oklch(0.42 0 0); }
+.d11-boleto { position: relative; background: var(--d11-papel); color: var(--d11-tinta); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); overflow: hidden; }
+.d11-boleto::after { content: attr(data-marca); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 800 4rem/1 var(--font-display); letter-spacing: 0.2em; color: oklch(0.6 0.2 25 / 0.12); transform: rotate(-18deg); pointer-events: none; }
+.d11-bh { display: flex; gap: var(--s-4); align-items: center; border-bottom: 2px solid var(--d11-tinta); padding-bottom: var(--s-2); flex-wrap: wrap; }
+.d11-banco { display: flex; flex-direction: column; border-right: 2px solid var(--d11-tinta); padding-right: var(--s-4); }
+.d11-banco strong { font-size: var(--fs-xl); }
+.d11-banco small { color: var(--d11-tinta-2); }
+.d11-linha { font-size: var(--fs-lg); letter-spacing: 0.02em; word-break: break-all; }
+.d11-bgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--d11-tinta); border: 1px solid var(--d11-tinta); }
+.d11-bf { background: var(--d11-papel); padding: 4px 8px; min-width: 0; overflow-wrap: anywhere; }
+.d11-bf small { display: block; font-size: 0.65rem; color: var(--d11-tinta-2); text-transform: uppercase; }
+.d11-bf.w2 { grid-column: span 2; }
+.d11-bf.w3 { grid-column: span 3; }
+.d11-bar { color: var(--d11-tinta); padding-top: var(--s-2); }
+.d11-barras { width: 100%; height: 56px; display: block; }
+.d11-qrbox { display: flex; justify-content: center; padding: var(--s-4); background: var(--d11-papel); border-radius: var(--r-md); border: 1px solid var(--line); }
+.d11-qr { width: 200px; height: 200px; color: var(--d11-tinta); }
+@media (max-width: 640px) {
+  .d11-bgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .d11-bf.w2, .d11-bf.w3 { grid-column: span 2; }
+  .d11-boleto::after { font-size: 2.4rem; }
+  .d11-banco { border-right: 0; padding-right: 0; }
+}

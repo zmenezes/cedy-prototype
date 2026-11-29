@@ -128,7 +128,21 @@
 
   /* ------------------------------ análise ------------------------------ */
   const recsDe = (paramId) => db.where('recomendacoes', (r) => r.paramId === paramId).sort((a, b) => b.criadaEm - a.criadaEm);
-  const abertos = (paramId) => db.where('recomendacoes', (r) => r.paramId === paramId && r.status === 'pedido');
+  /** a solicitação ligada ainda pode ser decidida? (pendente e dentro do prazo). Sem aprovação ligada ainda (instante do pedido) conta como viva. */
+  const aprovacaoViva = (r) => { if (!r.aprovacaoId) return true; const a = db.get('aprovacoes', r.aprovacaoId); return !!a && a.status === 'pendente' && a.expiraEm > now(); };
+  const abertos = (paramId) => db.where('recomendacoes', (r) => r.paramId === paramId && r.status === 'pedido' && aprovacaoViva(r));
+  /** recomendações cujo pedido ainda aguarda decisão: base do badge da Calibração, do KPI "Pedidos aguardando" e da aba na Mesa (ME-01) */
+  CAL.pedidosAbertos = () => db.where('recomendacoes', (r) => r.status === 'pedido' && aprovacaoViva(r));
+  /** recomendação órfã (aprovação expirada ou cancelada) passa a "expirada": libera o parâmetro para um pedido novo e sai da fila (ME-01) */
+  CAL.sincronizar = function () {
+    if (C.seeding) return;
+    db.where('recomendacoes', (r) => r.status === 'pedido' && r.aprovacaoId && !aprovacaoViva(r)).forEach((r) => {
+      const a = db.get('aprovacoes', r.aprovacaoId); const cancelada = !!a && a.status === 'cancelada';
+      db.patch('recomendacoes', r.id, { status: 'expirada', expiradaEm: now(), motivoFim: cancelada ? 'Solicitação cancelada' : 'Solicitação expirou sem decisão' });
+      ledger.append({ actor: A.agente(CAL.AGENTE), acao: 'calibracao.expirada', entidade: { kind: 'parametro', id: r.paramId }, resumo: `${r.rotulo}: recomendação encerrada (${cancelada ? 'solicitação cancelada' : 'solicitação expirou sem decisão'})`, classe: 'R1' });
+    });
+  };
+  C.store.on(['aprovacoes'], () => CAL.sincronizar());
   const pedidosNaSemana = () => db.where('recomendacoes', (r) => r.criadaEm >= now() - 7 * DAY).length;
   /** estado de cada parâmetro: em_pedido, aguarda_cadencia, recusado_sem_dado_novo, recomendar, sem_mudanca, amostra_insuficiente */
   CAL.analisar = function () {
@@ -225,7 +239,7 @@
   /* ------------------------------ relógio: ciclo semanal e vigências ------------------------------ */
   const tick0 = E.tick;
   E.tick = function () {
-    tick0();
+    tick0(); CAL.sincronizar();
     const c = CAL.cfg(); const ag = db.get('agentes', CAL.AGENTE);
     CAL.aplicarAgendadas();
     if (ag && ag.nivel !== 'inativo' && E.flag('agentes') && c.ultimoCicloEm && now() - c.ultimoCicloEm >= 7 * DAY) CAL.executarCiclo();

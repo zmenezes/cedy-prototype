@@ -20,6 +20,17 @@
   function sacadoDe(t) { return t.sacadoId ? db.get('orgs', t.sacadoId) : null; }
   function diasAte(ts) { return cal.daysBetween(now(), ts); }
   function produtoDe(t) { return db.get('produtos', t.produto) || { nome: t.produto }; }
+  /** O que a régua já fez junto ao sacado de uma operação vencida, lido dos registros de cobrança (não afirma nada que não esteja registrado). */
+  function avisoAoSacado(o) {
+    const marcos = db.where('cobrancas', (c) => c.opId === o.id && ['lembrete', 'reforco'].includes(c.acao));
+    const enviado = marcos.filter((c) => c.status === 'enviado').sort((a, b) => b.ts - a.ts)[0];
+    const pendente = marcos.some((c) => c.status === 'aguarda_mesa');
+    const partes = [];
+    if (enviado) partes.push(`Lembrete enviado ao sacado em ${fmt.date(enviado.ts)} (${E.pv.rotuloDia(enviado.dia)})`);
+    if (pendente) partes.push(enviado ? 'reforço aguardando a Mesa' : 'Lembrete ao sacado aguardando a Mesa');
+    if (!partes.length) partes.push('Nenhum aviso foi enviado ao sacado ainda');
+    return `Verifique com o sacado. ${partes.join('; ')}.`;
+  }
 
   function saudacao() { const t = cal.sp(now()); return t.h < 12 ? 'Bom dia' : t.h < 18 ? 'Boa tarde' : 'Boa noite'; }
   function primeiroNome(nome) { return String(nome || '').split(' ')[0]; }
@@ -34,11 +45,11 @@
       const melhor = E.melhorLance(o.id);
       if (melhor) items.push({ icon: 'gavel', tone: 'blue', title: `${o.id} tem ${lances.length === 1 ? '1 oferta' : lances.length + ' ofertas'}, melhor a ${fmt.taxa(melhor.taxaAm)}`, sub: o.canal === 'balcao' ? 'Balcão, oferta firme por 3h' : 'Vitrine, leilão reverso', side: ui.countdown(o.validadeAte, { prefix: 'encerra em', endLabel: 'oferta encerrada' }), action: ui.btn('Ver ofertas', { size: 'sm', route: '/cedente/operacoes/' + o.id }) });
     });
-    // cessão aguardando assinatura do cedente
-    ops.filter((o) => o.status === 'cessao').forEach((o) => {
-      const ct = o.contratoId && db.get('contratos', o.contratoId);
-      const falta = !ct || !(ct.assinaturas || []).some((s) => s.parte === 'cedente');
-      if (falta) items.push({ icon: 'file-signature', tone: 'amber', title: `Assine a cessão de ${o.id}`, sub: `${fmt.brl(o.liquido)} líquidos, ${(db.get('orgs', o.financiadorId) || {}).fantasia || 'financiador'}`, action: ui.btn('Assinar', Object.assign({ size: 'sm', variant: 'primary', onclick: () => F.assinar(o.contratoId, 'cedente') }, can('assinar') ? {} : noPerm('assinar'))) });
+    // cessão com assinatura do cedente pendente (mesmo critério do selo do menu e da lista: E.precisaAcaoCedente)
+    ops.filter((o) => o.status === 'cessao' && E.precisaAcaoCedente(o)).forEach((o) => {
+      items.push({ icon: 'file-signature', tone: 'amber', title: `Assine a cessão de ${o.id}`, sub: `${fmt.brl(o.liquido)} líquidos, ${(db.get('orgs', o.financiadorId) || {}).fantasia || 'financiador'}${E.faltaAssinar(o) === 'ambos' ? '. O financiador também ainda não assinou' : ''}`,
+        side: o.assinaturaLimite ? ui.countdown(o.assinaturaLimite, { prefix: 'prazo em', endLabel: 'prazo encerrado', warnMs: 4 * 3600e3 }) : null,
+        action: ui.btn('Assinar', Object.assign({ size: 'sm', variant: 'primary', onclick: () => F.assinar(o.contratoId, 'cedente') }, can('assinar') ? {} : noPerm('assinar'))) });
     });
     // pagamento do financiador em atraso
     ops.filter((o) => o.status === 'aguardando_pagamento' && now() > o.pagamentoLimite).forEach((o) => {
@@ -46,12 +57,16 @@
     });
     // vencidas e recompra
     ops.filter((o) => ['vencida', 'parcial'].includes(o.status)).forEach((o) => {
-      if (o.recompra && o.recompra.status === 'devida') items.push({ icon: 'rotate-ccw', tone: 'red', title: `Recompra devida em ${o.id}: ${fmt.brl(o.recompra.valor)}`, sub: `Prazo até ${fmt.date(o.recompra.ate)}. Multa e mora já incluídas.`, action: ui.btn('Ver operação', { size: 'sm', route: '/cedente/operacoes/' + o.id }) });
-      else if (o.status === 'vencida') items.push({ icon: 'triangle-alert', tone: 'red', title: `${o.id} vencida sem liquidação`, sub: 'Verifique com o sacado, a régua de cobrança já foi acionada', action: ui.btn('Ver operação', { size: 'sm', route: '/cedente/operacoes/' + o.id }) });
+      if (o.recompra && o.recompra.status === 'devida') items.push({ icon: 'rotate-ccw', tone: 'red', title: `Recompra devida em ${o.id}: ${fmt.brl(o.recompra.valor)}`, sub: `Prazo até ${fmt.date(o.recompra.ate)}. Saldo, multa e mora já incluídos${o.recompra.prazoDiasUteis ? ` (${o.recompra.prazoDiasUteis} dias úteis depois da notificação)` : ''}.`, action: ui.btn('Ver operação', { size: 'sm', route: '/cedente/operacoes/' + o.id }) });
+      else if (o.status === 'vencida') items.push({ icon: 'triangle-alert', tone: 'red', title: `${o.id} vencida sem liquidação`, sub: avisoAoSacado(o), action: ui.btn('Ver operação', { size: 'sm', route: '/cedente/operacoes/' + o.id }) });
     });
+    { const rs = E.pv.restricao(org.id);
+      if (rs.ativa) items.push({ icon: 'ban', tone: rs.bloqueando ? 'red' : 'amber', title: rs.bloqueando ? 'Novas publicações restritas por atraso' : rs.liberadoAte ? 'Restrição com exceção da Mesa' : 'Restrição por atraso: só aviso',
+        sub: rs.bloqueando ? `Enquanto ${rs.operacoes.map((x) => x.opId).join(', ')} estiver vencida, você só publica no Balcão de ${rs.credoresBloqueio.map((id) => (db.get('orgs', id) || {}).fantasia || id).join(' ou ')}. Acaba na liquidação, recompra ou repactuação.` : rs.liberadoAte ? `Você pode publicar até ${fmt.datetime(rs.liberadoAte)}.` : `Hoje só avisa: você segue publicando. Acaba na liquidação, recompra ou repactuação.`,
+        action: ui.btn('Ver operação', { size: 'sm', route: '/cedente/operacoes/' + rs.operacoes[0].opId }) }); }
     // lotes em validação / recusados
     lotesDoCedente(org.id).filter((l) => l.status === 'validando').forEach((l) => {
-      items.push({ icon: 'hourglass', tone: 'amber', title: `Lote ${l.id} em validação na Mesa`, sub: `${fmt.plural(l.titulos.length, 'título', 'títulos')}, ${fmt.brl(l.total)}`, side: ui.countdown(l.slaAte, { prefix: 'meta em', endLabel: 'meta estourada' }), action: ui.btn('Ver lote', { size: 'sm', route: '/cedente/titulos' }) });
+      items.push({ icon: 'hourglass', tone: 'amber', title: `Lote ${l.id} em validação na Mesa`, sub: `${fmt.plural(l.titulos.length, 'título', 'títulos')}, ${fmt.brl(l.total)}. ${E.mesa.visaoDoCliente(l, org.id).linha}`, side: ui.countdown(l.slaAte, { prefix: 'meta em', endLabel: 'meta estourada' }), action: ui.btn('Ver lote', { size: 'sm', route: '/cedente/titulos?aba=lotes' }) });
     });
     lotesDoCedente(org.id).filter((l) => l.status === 'recusado').slice(0, 2).forEach((l) => {
       items.push({ icon: 'file-x', tone: 'red', title: `Lote ${l.id} recusado`, sub: l.motivo || 'Veja o motivo no detalhe do lote', action: ui.btn('Ver lote', { size: 'sm', route: '/cedente/titulos' }) });
@@ -67,13 +82,14 @@
       items.push({ icon: 'id-card', tone: 'amber', title: 'Cadastro com pendências', sub: (k && k.agenteResumo) || 'Envie os documentos solicitados', action: ui.btn('Ver cadastro', { size: 'sm', route: '/cedente/cadastro' }) });
     }
     // confia aguardando sacado
-    const confia = titulosDoCedente(org.id).filter((t) => t.produto === 'confia' && t.lastro && t.lastro.aceiteSacado === 'pendente' && !['recusado', 'liquidado'].includes(t.status));
+    // a confirmação do sacado encerra no vencimento (decisão 14 A): título vencido não aguarda mais confirmação
+    const confia = titulosDoCedente(org.id).filter((t) => t.produto === 'confia' && t.lastro && t.lastro.aceiteSacado === 'pendente' && !['recusado', 'liquidado', 'pago_direto'].includes(t.status) && !E.tituloVencido(t));
     if (confia.length) items.push({ icon: 'user', tone: 'blue', title: `${fmt.plural(confia.length, 'título aguarda', 'títulos aguardam')} confirmação do sacado (Confia)`, sub: [...new Set(confia.map((t) => (sacadoDe(t) || {}).fantasia).filter(Boolean))].slice(0, 3).join(', '), action: ui.btn('Ver títulos', { size: 'sm', route: '/cedente/titulos?q=confia' }) });
     return items;
   }
 
   function cardAtencao(org, user) {
-    return ui.live(['operacoes', 'lances', 'titulos', 'lotes', 'casosMesa', 'contratos', 'orgs'], () => {
+    return ui.live(['operacoes', 'lances', 'titulos', 'lotes', 'casosMesa', 'contratos', 'orgs', 'propostas', 'ledger'], () => {
       const items = itensAtencao(org, user);
       if (!items.length) return ui.card({ title: 'Precisa da sua atenção' }, ui.empty({ icon: 'circle-check', title: 'Nada pendente', text: 'Nenhuma oferta, assinatura, validação ou cobrança precisa de você agora.' }));
       return ui.card({ title: 'Precisa da sua atenção', subtitle: fmt.plural(items.length, 'item pedindo ação', 'itens pedindo ação') },
@@ -86,54 +102,52 @@
 
   /* ============================ INÍCIO ============================ */
   function kpisInicio(org) {
-    return ui.live(['titulos', 'operacoes'], () => {
-      const disp = titulosDoCedente(org.id).filter((t) => t.status === 'disponivel');
+    return ui.live(['titulos', 'operacoes', 'orgs', 'clock'], () => {
+      const disp = titulosDoCedente(org.id).filter(E.tituloOfertavel);
       const somaDisp = C.sum(disp, (t) => t.valor);
       const lar = E.lar(org.id);
-      const ult30 = opsDoCedente(org.id).filter((o) => o.pagoEm && o.pagoEm >= now() - 30 * 86400000 && ['paga', 'parcial', 'vencida', 'liquidada'].includes(o.status));
-      const face30 = C.sum(ult30, (o) => o.face);
-      const comCet = ult30.filter((o) => o.cetAm);
-      const cetMed = comCet.length ? C.sum(comCet, (o) => o.cetAm * o.face) / C.sum(comCet, (o) => o.face) : null;
+      const rs = E.met.resumoOperacoes(org.id, 30); // mesma base do relatório: operações aceitas, face e líquido, médias ponderadas pela face
       const selic = E.selicAm();
       const pctLar = lar && lar.limite ? Math.max(0, Math.min(100, (lar.disponivel / lar.limite) * 100)) : 0;
       return [h('div.grid.g4',
         ui.kpi({ label: 'Disponível para antecipar', icon: 'banknote', display: fmt.brl(somaDisp), hint: fmt.plural(disp.length, 'título liberado', 'títulos liberados'), onclick: () => C.router.go('/cedente/titulos') }),
         ui.kpi({ label: 'Limite disponível (LAR)', icon: 'gauge', display: lar ? fmt.brl(lar.disponivel) : '—', hint: lar ? `de ${fmt.brlCompact(lar.limite)} no total` : 'sem limite calculado', tone: lar && lar.disponivel <= 0 ? 'red' : null }),
-        ui.kpi({ label: 'Antecipado em 30 dias', icon: 'trending-up', display: fmt.brl(face30), hint: fmt.plural(ult30.length, 'operação paga', 'operações pagas') }),
-        ui.kpi({ label: 'Custo efetivo médio', icon: 'percent', display: cetMed !== null ? fmt.taxa(cetMed) : '—', hint: `SELIC ${fmt.taxa(selic)}`, delta: cetMed !== null ? Math.abs(cetMed - selic) * -1 : undefined, deltaGood: false })),
-        lar && lar.limite ? h('div.ced-larline', h('div.row.between.small', h('span.muted', 'Limite livre do total'), h('strong.num', `${fmt.num(pctLar, 0)}%`)), ui.progress(pctLar, { tone: pctLar < 15 ? 'red' : pctLar < 40 ? 'amber' : null })) : null];
+        ui.kpi({ label: 'Antecipado em 30 dias', icon: 'trending-up', display: fmt.brl(rs.liquido), hint: `líquido recebido · face ${fmt.brl(rs.face)} · ${fmt.plural(rs.n, 'operação aceita', 'operações aceitas')}`, onclick: () => C.router.go('/cedente/relatorios') }),
+        ui.kpi({ label: 'Custo efetivo médio', icon: 'percent', display: rs.cetMedAm !== null ? fmt.taxa(rs.cetMedAm) : '—', hint: `SELIC ${fmt.taxa(selic)} · ponderado pela face`, delta: rs.cetMedAm !== null ? Math.abs(rs.cetMedAm - selic) * -1 : undefined, deltaGood: false })),
+        lar && lar.limite ? h('div.ced-larline', h('div.row.between.small', h('span.muted', 'Limite livre do total'), h('strong.num', `${fmt.num(pctLar, 0)}%`)), ui.progress(pctLar, { tone: pctLar < 15 ? 'red' : pctLar < 40 ? 'amber' : null })) : null,
+        h('div.small.muted', 'Antecipado e custo efetivo usam a mesma base dos Relatórios: ' + rs.base)];
     });
   }
 
-  function mesesJunNov() { return [6, 7, 8, 9, 10, 11].map((m) => ({ comp: `2026-${String(m).padStart(2, '0')}`, ini: cal.spTs(2026, m, 1, 0, 0), fim: m === 12 ? cal.spTs(2027, 1, 1, 0, 0) : cal.spTs(2026, m + 1, 1, 0, 0) })); }
   function cardVolume(org) {
-    const meses = mesesJunNov();
-    const porMes = meses.map((mm) => opsDoCedente(org.id).filter((o) => o.pagoEm && o.pagoEm >= mm.ini && o.pagoEm < mm.fim));
-    const vols = porMes.map((ops) => C.round2(C.sum(ops, (o) => o.face)));
-    const taxas = porMes.map((ops) => { const c = ops.filter((o) => o.taxaFinal); return c.length ? C.round2(C.sum(c, (o) => o.taxaFinal * o.face) / C.sum(c, (o) => o.face)) : null; });
-    return ui.card({ title: 'Volume antecipado', subtitle: 'Junho a novembro, por mês de pagamento' },
-      ui.chart.bars({ categories: ['jun', 'jul', 'ago', 'set', 'out', 'nov'], series: [{ name: 'Antecipado', tone: 'blue', data: vols }], format: (v) => fmt.brlCompact(v), height: 200 }),
-      h('div.ced-taxrow', taxas.map((t, i) => h('span.ced-taxcell', h('small', ['jun', 'jul', 'ago', 'set', 'out', 'nov'][i]), h('strong.num', t !== null ? fmt.taxa(t) : '—')))),
-      h('div.small.muted', 'Taxa média ponderada de cada mês.'));
+    return ui.live(['operacoes', 'clock'], () => {
+      const serie = E.met.serieMensal(org.id, 6); // os 6 últimos meses a partir de now()
+      const cats = serie.map((m) => m.label);
+      return ui.card({ title: 'Volume antecipado', subtitle: `${cats[0]} a ${cats[cats.length - 1]}, operações aceitas por mês do aceite` },
+        ui.chart.bars({ categories: cats, series: [{ name: 'Face', tone: 'blue', data: serie.map((m) => Math.round(m.face)) }, { name: 'Líquido', tone: 'teal', data: serie.map((m) => Math.round(m.liquido)) }], format: (v) => fmt.brlCompact(v), height: 200 }),
+        h('div.ced-taxrow', serie.map((m) => h('span.ced-taxcell', h('small', m.label), h('strong.num', m.taxaMedAm !== null ? fmt.taxa(m.taxaMedAm) : '—')))),
+        h('div.small.muted', 'Face e líquido lado a lado. Taxa média ponderada pela face de cada mês.'));
+    });
   }
 
   function proximosRecebimentos(org) {
-    return ui.live(['operacoes'], () => {
-      const linhas = [];
-      opsDoCedente(org.id).filter((o) => ['paga', 'parcial'].includes(o.status) && o.planoSacado).forEach((o) => {
-        o.planoSacado.filter((p) => !p.emitido && p.ts >= now() - 86400000).forEach((p) => {
-          const s = db.get('orgs', p.sacadoId);
-          linhas.push({ ts: p.ts, dia: cal.key(p.ts), sacado: s ? (s.fantasia || s.nome) : 'Sacado', valor: p.valor, opId: o.id });
-        });
-      });
-      linhas.sort((a, b) => a.ts - b.ts);
-      if (!linhas.length) return ui.card({ title: 'Próximos recebimentos' }, ui.empty({ icon: 'calendar', title: 'Sem recebimentos previstos', text: 'Pagamentos de sacados aparecem aqui quando entram no plano da operação.' }));
-      const grupos = C.groupBy(linhas, (l) => l.dia);
+    return ui.live(['operacoes', 'clock'], () => {
+      const liq = E.met.liquidoACair(org.id);
+      const sac = E.met.pagamentosSacadoPrevistos(org.id, 7);
+      const resumo = h('div.stack.tight', { style: 'margin-bottom:10px' },
+        h('div.row.between.small', h('span', h('strong', 'Líquido a cair na conta (financiador)'), liq.n ? h('span.muted', ` · ${fmt.plural(liq.n, 'operação', 'operações')}`) : null), h('strong.num', fmt.brl(liq.valor))),
+        h('div.row.between.small', h('span', h('strong', 'Pagamentos de sacado previstos (7 dias)'), h('span.muted', ` · ${fmt.plural(sac.n, 'recebimento', 'recebimentos')}`)), h('strong.num', fmt.brl(sac.valor))),
+        sac.atrasados.n ? h('div.small.tone-red', `${fmt.plural(sac.atrasados.n, 'recebimento já passou', 'recebimentos já passaram')} da data prevista e não entrou: ${fmt.brl(sac.atrasados.valor)}.`) : null);
+      const linhas = E.met.proximosRecebimentos(org.id, { dias: 30 });
+      if (!linhas.length) return ui.card({ title: 'Próximos recebimentos' }, resumo, ui.empty({ icon: 'calendar', title: 'Sem recebimentos previstos', text: 'Pagamentos de sacados aparecem aqui quando entram no plano da operação.' }));
+      const grupos = C.groupBy(linhas, (l) => cal.key(l.prevista));
       const dias = Object.keys(grupos).sort().slice(0, 5);
-      return ui.card({ title: 'Próximos recebimentos', subtitle: 'Sacados pagando na sua conta de liquidação', actions: [ui.btn('Ver agenda', { variant: 'ghost', size: 'sm', route: '/cedente/conta' })] },
+      return ui.card({ title: 'Próximos recebimentos', subtitle: 'Sacados pagando na sua conta de liquidação, pelo recebimento previsto (dia útil)', actions: [ui.btn('Ver agenda', { variant: 'ghost', size: 'sm', route: '/cedente/conta' })] },
+        resumo,
         h('ul.ced-rec', dias.map((d) => {
           const g = grupos[d];
-          return h('li.ced-rec-item', h('div.ced-rec-dia', h('strong', fmt.dateShort(g[0].ts)), h('small', fmt.weekday(g[0].ts))), h('div.grow', g.map((l) => h('div.small', `${l.sacado} · `, h('span.mono', l.opId)))), h('strong.num', fmt.brl(C.sum(g, (l) => l.valor))));
+          return h('li.ced-rec-item', h('div.ced-rec-dia', h('strong', fmt.dateShort(g[0].prevista)), h('small', fmt.weekday(g[0].prevista))),
+            h('div.grow', g.map((l) => h('div.small', `${l.sacado} · `, h('span.mono', l.opId), l.difere ? h('span.muted', ` · título vence ${fmt.dateShort(l.venc)}`) : null))), h('strong.num', fmt.brl(C.sum(g, (l) => l.valor))));
         })));
     });
   }
@@ -147,8 +161,8 @@
   }
 
   function cardSugestao(org) {
-    return ui.live(['titulos'], () => {
-      const disp = titulosDoCedente(org.id).filter((t) => t.status === 'disponivel');
+    return ui.live(['titulos', 'clock'], () => {
+      const disp = titulosDoCedente(org.id).filter(E.tituloOfertavel);
       if (!disp.length) return ui.card({ tone: 'ai', class: 'card-ai', title: h('span', ui.ai('Assistente'), ' Sugestão') }, h('p', 'Sem títulos disponíveis agora. Importe NF-e para receber uma sugestão de taxa e teto.'));
       const soma = C.sum(disp, (t) => t.valor);
       const prods = C.groupBy(disp, (t) => t.produto);
@@ -182,7 +196,7 @@
     const user = userOf(ctx);
     const pub = can('publicar'), imp = can('importar');
     return h('div.stack',
-      ui.pageHeader({ eyebrow: `${org.fantasia || org.nome} · Cedente`, title: `${saudacao()}, ${primeiroNome(user.nome)}`, subtitle: `${fmt.dateLong(now())}, ${fmt.time(now())}. Aceite até 14h30 em dia útil e receba no mesmo dia.`, actions: [ui.btn('Importar títulos', Object.assign({ icon: 'upload', route: '/cedente/importar' }, imp ? {} : noPerm('importar'))), ui.btn('Nova operação', Object.assign({ variant: 'primary', icon: 'plus', route: '/cedente/nova-operacao' }, pub ? {} : noPerm('publicar')))] }),
+      ui.live(['clock'], () => ui.pageHeader({ eyebrow: `${org.fantasia || org.nome} · Cedente`, title: `${saudacao()}, ${primeiroNome(user.nome)}`, subtitle: `${fmt.dateLong(now())}, ${fmt.time(now())}. Aceite até ${E.met.corte().aceite} em dia útil e receba no mesmo dia.`, actions: [ui.btn('Importar títulos', Object.assign({ icon: 'upload', route: '/cedente/importar' }, imp ? {} : noPerm('importar'))), ui.btn('Nova operação', Object.assign({ variant: 'primary', icon: 'plus', route: '/cedente/nova-operacao' }, pub ? {} : noPerm('publicar')))] })),
       cardAtencao(org, user),
       kpisInicio(org),
       h('div.grid.g-2-1', cardVolume(org), cardSugestao(org)),
@@ -190,13 +204,18 @@
   }
 
   /* ============================ TÍTULOS ============================ */
+  /* Filtros mutuamente exclusivos (CE-S9): cada título cai em exatamente uma aba, pelo estado de exibição (E.statusTitulo: título livre vencido pela data vira "Vencidos"). */
+  const estadoTit = (t) => E.statusTitulo(t);
   const FILTROS_TIT = [
     { id: 'todos', label: 'Todos', test: () => true },
-    { id: 'validando', label: 'Em validação', test: (t) => t.status === 'validando' },
-    { id: 'disponiveis', label: 'Disponíveis', test: (t) => t.status === 'disponivel' },
-    { id: 'em_operacao', label: 'Em operação', test: (t) => ['em_operacao', 'cedido'].includes(t.status) },
-    { id: 'vencidos', label: 'Vencidos', test: (t) => ['vencido', 'vencida'].includes(t.status) || (t.vencimento < now() && !['liquidado', 'recomprado', 'recusado'].includes(t.status)) },
-    { id: 'recusados', label: 'Recusados', test: (t) => t.status === 'recusado' },
+    { id: 'validando', label: 'Em validação', test: (t) => estadoTit(t) === 'validando' },
+    { id: 'disponiveis', label: 'Disponíveis', test: (t) => estadoTit(t) === 'disponivel' },
+    { id: 'pendencia', label: 'Pendência de documento', test: (t) => estadoTit(t) === 'pendencia_documento' },
+    { id: 'em_operacao', label: 'Em operação', test: (t) => ['em_operacao', 'cedido'].includes(estadoTit(t)) },
+    { id: 'vencidos', label: 'Vencidos', test: (t) => ['vencido', 'vencida'].includes(estadoTit(t)) },
+    { id: 'pagos_direto', label: 'Pagos pelo sacado', test: (t) => estadoTit(t) === 'pago_direto' },
+    { id: 'recusados', label: 'Recusados', test: (t) => estadoTit(t) === 'recusado' },
+    { id: 'encerrados', label: 'Liquidados e recomprados', test: (t) => ['liquidado', 'recomprado'].includes(estadoTit(t)) },
   ];
 
   function flagsResumo(t) {
@@ -211,11 +230,11 @@
 
   function colunasTitulos() {
     return [
-      { key: 'numero', label: 'Título', mobile: 'primary', sort: (a, b) => String(a.numero).localeCompare(String(b.numero)), render: (t) => h('div', h('strong.mono.nowrap', t.numero), h('div.small.muted.mono', t.chave ? t.chave.slice(0, 10) + '…' + t.chave.slice(-4) : 'sem chave')) },
-      { key: 'sacado', label: 'Sacado', sort: (a, b) => String(((sacadoDe(a) || {}).fantasia) || '').localeCompare(String(((sacadoDe(b) || {}).fantasia) || '')), render: (t) => { const s = sacadoDe(t); return h('div.ced-sac', F.orgCell(s || { fantasia: 'Novo sacado', cidade: '', uf: '' }, { sub: s ? undefined : 'aguardando validação' }), s && s.rating ? F.ratingBadge(s.rating) : null); } },
+      { key: 'numero', label: C.t('titulo', { cap: true }), mobile: 'primary', sort: (a, b) => String(a.numero).localeCompare(String(b.numero)), render: (t) => h('div', h('strong.mono.nowrap', t.numero), h('div.small.muted.mono', t.chave ? t.chave.slice(0, 10) + '…' + t.chave.slice(-4) : 'sem chave')) },
+      { key: 'sacado', label: 'Sacado', sort: (a, b) => String(((sacadoDe(a) || {}).fantasia) || '').localeCompare(String(((sacadoDe(b) || {}).fantasia) || '')), render: (t) => { const s = sacadoDe(t); return h('div.ced-sac', F.orgCell(s || { fantasia: 'Novo sacado', cidade: '', uf: '' }, { sub: s ? undefined : 'aguardando validação' }), s ? F.ratingBadge(s, { perfil: 'cedente' }) : null); } },
       { key: 'valor', label: 'Valor', align: 'right', sort: (a, b) => a.valor - b.valor, render: (t) => h('div', h('strong.num.nowrap', fmt.brl(t.valor)), h('div.small.muted.nowrap', produtoDe(t).nome)) },
       { key: 'vencimento', label: 'Vencimento', align: 'right', sort: (a, b) => a.vencimento - b.vencimento, render: (t) => { const d = diasAte(t.vencimento); return h('div', h('div.num.nowrap', fmt.date(t.vencimento)), h('div.small.nowrap', { class: d < 0 ? 'tone-red' : d <= 7 ? 'tone-amber' : 'muted' }, d < 0 ? `há ${fmt.plural(Math.abs(d), 'dia', 'dias')}` : d === 0 ? 'hoje' : `em ${d} d`)); } },
-      { key: 'status', label: 'Situação', sort: true, render: (t) => h('div.row.nowrap', ui.status('titulo', t.status), flagsResumo(t)) },
+      { key: 'status', label: 'Situação', sort: true, render: (t) => h('div.row.nowrap', ui.statusTitulo(t), flagsResumo(t)) },
     ];
   }
 
@@ -232,7 +251,7 @@
       linha(!!L.xml, 'XML da NF-e', L.xml ? 'anexado' : 'não anexado'),
       linha(!!L.pdf, 'PDF da NF-e (DANFE)', L.pdf ? 'anexado' : 'não anexado'),
       linha(!!L.comprovante, 'Comprovante de entrega ou aceite', L.comprovante ? 'anexado' : 'não anexado'),
-      t.produto === 'confia' ? linha(aceite === 'aceito', 'Confirmação do sacado (Confia)', aceite === 'aceito' ? 'confirmado' : aceite === 'contestado' ? 'contestado' : aceite === 'pendente' ? 'aguardando o sacado' : 'silencioso') : null,
+      t.produto === 'confia' ? linha(aceite === 'aceito', 'Confirmação do sacado (Confia)', aceite === 'aceito' ? 'confirmado' : aceite === 'contestado' ? 'contestado' : aceite === 'pendente' ? (E.tituloVencido(t) ? 'encerrada no vencimento, sem resposta do sacado' : 'aguardando o sacado') : 'silencioso') : null,
     ]);
   }
 
@@ -241,8 +260,9 @@
     const flags0 = t0.flags || [];
     let drawer = null;
     const acoes = [];
-    if (t0.status === 'disponivel') acoes.push(ui.btn('Antecipar', Object.assign({ variant: 'primary', icon: 'plus', onclick: () => C.router.go('/cedente/nova-operacao?titulos=' + t0.id) }, pub ? {} : noPerm('publicar'))));
+    if (E.tituloOfertavel(t0)) acoes.push(ui.btn('Antecipar', Object.assign({ variant: 'primary', icon: 'plus', onclick: () => C.router.go('/cedente/nova-operacao?titulos=' + t0.id) }, pub ? {} : noPerm('publicar'))));
     if (['validando', 'recusado'].includes(t0.status) && flags0.some((f) => f.codigo.startsWith('LASTRO'))) acoes.push(ui.btn('Reenviar documento', { icon: 'upload', onclick: () => reenviarDoc(t0) }));
+    if (t0.status === 'pendencia_documento' && !E.tituloVencido(t0)) acoes.push(ui.btn('Anexar comprovante', { variant: 'primary', icon: 'upload', onclick: () => reenviarDoc(t0) }));
     if (t0.status === 'recusado') acoes.push(ui.btn('Remover', { variant: 'danger', icon: 'trash-2', onclick: async () => {
       if (!await ui.confirm({ title: 'Remover título recusado?', text: `${t0.numero}, ${fmt.brl(t0.valor)}. A remoção sai da sua base e fica na trilha.`, tone: 'danger', confirmLabel: 'Remover' })) return;
       ledger.append({ actor: E.actors.user(session.get().userId), acao: 'titulo.removido', entidade: { kind: 'titulo', id: t0.id }, resumo: `Título recusado ${t0.numero} removido pelo cedente`, classe: 'R1' });
@@ -257,12 +277,15 @@
       const lote = t.loteId && db.get('lotes', t.loteId);
       const op = t.operacaoId && db.get('operacoes', t.operacaoId);
       return h('div.stack',
-        h('div.row', ui.status('titulo', t.status), h('span.small.muted', produtoDe(t).nome), op && ui.link(op.id, '/cedente/operacoes/' + op.id)),
+        h('div.row', ui.statusTitulo(t), h('span.small.muted', produtoDe(t).nome), op && ui.link(op.id, '/cedente/operacoes/' + op.id)),
         ui.card({ title: 'NF-e' }, ui.kv([['Número', t.numero], ['Chave de acesso', t.chave ? h('span', h('span.mono', t.chave), ' ', ui.iconBtn('copy', { label: 'Copiar chave de acesso', size: 'sm', onclick: () => { const done = () => ui.toast('Chave copiada', { type: 'success' }); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t.chave).then(done, done); else done(); } })) : '—'], ['Emissão', fmt.date(t.emissao)], ['Valor', fmt.brl(t.valor)], ['Vencimento', `${fmt.date(t.vencimento)} (${fmt.plural(diasAte(t.vencimento), 'dia', 'dias')})`], lote && ['Lote', `${lote.id} · ${ui.statusLabel('lote', lote.status)}`]])),
-        ui.card({ title: 'Sacado' }, s ? h('div.stack.tight', F.orgCell(s), h('div.row', s.rating ? F.ratingBadge(s.rating) : null, s.restricao ? ui.badge('Restrição: ' + s.restricao, 'red') : ui.badge('Sem restrições', 'green')), h('div.small.muted', `CNPJ ${fmt.cnpj(s.cnpj)}`)) : h('p.muted.small', 'Sacado ainda não cadastrado, a Mesa confere antes de liberar.')),
+        ui.card({ title: 'Sacado', subtitle: s ? 'Rating informativo, não é garantia' : undefined }, s ? h('div.stack.tight', F.orgCell(s), h('div.row', F.ratingBadge(s, { perfil: 'cedente' }), s.restricao ? ui.badge('Restrição: ' + s.restricao, 'red') : ui.badge('Sem restrições', 'green')), h('div.small.muted', `CNPJ ${fmt.cnpj(s.cnpj)}`)) : h('p.muted.small', 'Sacado ainda não cadastrado, a Mesa confere antes de liberar.')),
+        ...C.ext.cards('titulo.cedente', t),
         ui.card({ title: 'Lastro' }, lastroChecklist(t)),
         flags.length ? ui.card({ title: 'Ocorrências' }, h('ul.ced-flaglist', flags.map((f) => h('li.ced-flag', h('span', { class: ['ced-flag-ic', f.nivel] }, icon(f.nivel === 'erro' ? 'circle-alert' : 'info', 15)), h('div.grow', h('strong.small', (f.nivel === 'erro' ? 'Erro: ' : 'Aviso: ') + f.msg), h('div.small.muted', comoCorrigir(f))))))) : null,
-        t.motivoRecusa ? ui.callout({ tone: 'error', title: 'Motivo da recusa', text: t.motivoRecusa }) : null,
+        t.motivoRecusa ? (ui.tituloEstado(t) === 'contestado' ? ui.callout({ tone: 'error', title: 'Motivo da contestação do sacado', text: (t.lastro && t.lastro.aceiteMotivo) || t.motivoRecusa }) : ui.callout({ tone: 'error', title: 'Motivo da recusa', text: t.motivoRecusa })) : null,
+        t.status === 'pendencia_documento' ? ui.callout({ tone: 'warn', icon: 'triangle-alert', title: 'Pendência de documento: comprovante de entrega', text: ((E.chk.pendenciaDocumento(t) || {}).msg || 'O programa exige o comprovante de entrega ou aceite.') + ' Enquanto isso o título não entra em operação nem pode ser publicado.', actions: [ui.btn('Anexar comprovante', { size: 'sm', variant: 'primary', icon: 'upload', onclick: () => reenviarDoc(t) })] }) : null,
+        t.status === 'pago_direto' ? ui.callout({ tone: 'info', icon: 'circle-check', title: 'Pago pelo sacado, sem antecipação', text: `O sacado pagou este título direto${t.pagoDiretoEm ? ' em ' + fmt.date(t.pagoDiretoEm) : ''}, no valor exato, e a baixa foi conciliada na sua conta. Nenhum financiador recebeu repasse.`, actions: [ui.btn('Ver na conta', { size: 'sm', onclick: () => C.router.go('/cedente/conta') })] }) : null,
         h('div', h('h3', 'Histórico'), F.timeline('titulo', t.id)),
         lote && h('div', h('h3', 'Lote ' + lote.id), F.timeline('lote', lote.id)));
     };
@@ -272,14 +295,22 @@
   }
 
   function reenviarDoc(t0) {
-    const m = ui.modal({ title: 'Reenviar documento', subtitle: t0.numero, icon: 'upload', size: 'md',
-      body: h('div.stack', ui.callout({ tone: 'info', text: 'Anexe o XML ou o comprovante que faltava. O título volta para validação com o lastro completo.' }), ui.dropzone({ title: 'Arraste o XML ou PDF aqui', hint: 'Aceita .xml e .pdf. Demonstração: qualquer arquivo conta como o documento.', accept: '.xml,.pdf', multiple: true, onFiles: async (files) => {
+    const pendencia = t0.status === 'pendencia_documento';
+    const m = ui.modal({ title: pendencia ? 'Anexar comprovante de entrega' : 'Reenviar documento', subtitle: t0.numero, icon: 'upload', size: 'md',
+      body: h('div.stack', ui.callout({ tone: 'info', text: pendencia ? 'Anexe o comprovante de entrega ou aceite exigido pelo programa. Com o documento, o título sai da pendência e fica disponível para antecipar.' : 'Anexe o XML ou o comprovante que faltava. O título volta para validação com o lastro completo.' }), ui.dropzone({ title: pendencia ? 'Arraste o comprovante aqui' : 'Arraste o XML ou PDF aqui', hint: 'Aceita .xml e .pdf. Demonstração: qualquer arquivo conta como o documento.', accept: '.xml,.pdf', multiple: true, onFiles: async (files) => {
+        const atual = db.get('titulos', t0.id) || t0;
+        if (atual.status === 'pendencia_documento') {
+          const r = E.anexarComprovante(atual.id, { userId: session.get().userId, arquivos: files.map((f) => f.name) });
+          if (!r.ok) { ui.toast('Não foi possível anexar', { type: 'error', text: r.erro }); return; }
+          ui.toast(r.liberado ? 'Título liberado' : 'Comprovante anexado', { type: 'success', text: r.liberado ? `${atual.numero} saiu da pendência e está disponível para antecipar.` : 'Ainda há erros, veja as ocorrências.' });
+          m.close(true); return;
+        }
         const nomes = files.map((f) => f.name.toLowerCase());
         const patch = {};
         if (nomes.some((n) => n.endsWith('.xml'))) patch.xml = true;
         if (nomes.some((n) => n.endsWith('.pdf'))) patch.pdf = true;
         patch.comprovante = true;
-        const t = db.get('titulos', t0.id) || t0;
+        const t = atual;
         const ced = db.get('orgs', t.orgId);
         const novo = Object.assign({}, t.lastro, patch);
         const flags = E.validarTitulo(Object.assign({}, t, { lastro: novo }), ced);
@@ -289,6 +320,7 @@
         ui.toast('Documento anexado', { type: 'success', text: aindaErro ? 'Ainda há erros, veja as ocorrências.' : 'Lastro completo, título em validação.' });
         m.close(true);
       } })) });
+    return m.promise;
   }
 
   function renderTitulos(ctx) {
@@ -296,8 +328,8 @@
     const st = { aba: ctx.query.aba === 'lotes' ? 'lotes' : 'titulos', filtro: 'todos', q: (ctx.query.q || '').toLowerCase(), produto: '', sacado: '', de: null, ate: null, sel: new Set(), loteFiltro: '' };
     const pub = can('publicar'), imp = can('importar');
     const root = h('div.stack',
-      ui.pageHeader({ eyebrow: `${org.fantasia || org.nome} · Títulos`, title: 'Meus títulos', subtitle: 'NF-e e duplicatas importadas, com validação da Mesa e situação de cada uma.', actions: [ui.btn('Importar', Object.assign({ icon: 'upload', route: '/cedente/importar' }, imp ? {} : noPerm('importar'))), ui.btn('Nova operação', Object.assign({ variant: 'primary', icon: 'plus', route: '/cedente/nova-operacao' }, pub ? {} : noPerm('publicar')))] }));
-    const tabs = ui.tabs({ items: [{ id: 'titulos', label: 'Títulos' }, { id: 'lotes', label: 'Lotes de importação', count: lotesDoCedente(org.id).length }], value: st.aba, onChange: (v) => { st.aba = v; st.sel.clear(); st.loteFiltro = ''; desenhar(); } });
+      ui.pageHeader({ eyebrow: `${org.fantasia || org.nome} · ${C.t('titulo', { plural: true, cap: true })}`, title: C.t('meusTitulos'), subtitle: 'NF-e e duplicatas importadas, com validação da Mesa e situação de cada uma.', actions: [ui.btn('Como os títulos são checados', { variant: 'ghost', icon: 'list-checks', onclick: () => C.chk.abrirComoChecados(null, 'cedente') }), ui.btn('Importar', Object.assign({ icon: 'upload', route: '/cedente/importar' }, imp ? {} : noPerm('importar'))), ui.btn('Nova operação', Object.assign({ variant: 'primary', icon: 'plus', route: '/cedente/nova-operacao' }, pub ? {} : noPerm('publicar')))] }));
+    const tabs = ui.tabs({ items: [{ id: 'titulos', label: C.t('titulo', { plural: true, cap: true }) }, { id: 'lotes', label: C.t('lote', { plural: true, cap: true }) + ' de importação', count: lotesDoCedente(org.id).length }], value: st.aba, onChange: (v) => { st.aba = v; st.sel.clear(); st.loteFiltro = ''; desenhar(); } });
     root.append(tabs);
     const corpo = h('div.stack');
     root.append(corpo);
@@ -327,7 +359,7 @@
       if (!ids.length) { sticky.hidden = true; C.clear(sticky); return; }
       const soma = C.sum(ids, (t) => t.valor);
       const prazoMed = Math.round(ids.reduce((s, t) => s + t.valor * Math.max(1, diasAte(t.vencimento)), 0) / soma);
-      const naoDisp = ids.filter((t) => t.status !== 'disponivel');
+      const naoDisp = ids.filter((t) => !E.tituloOfertavel(t));
       const ok = !naoDisp.length && pub;
       sticky.hidden = false;
       C.mount(sticky, h('div.ced-sticky-in', h('div', h('strong', fmt.plural(ids.length, 'título selecionado', 'títulos selecionados')), h('div.small', `${fmt.brl(soma)} · prazo médio ${prazoMed} dias`)), naoDisp.length ? h('span.small.tone-red', `Só títulos disponíveis entram: ${naoDisp.length} fora`) : null, !pub ? h('span.small.tone-red', C.cannotMsg('publicar')) : null,
@@ -337,10 +369,10 @@
     function desenhar() {
       C.clear(corpo); tbl = null;
       if (st.aba === 'lotes') { corpo.append(abaLotes(org, (id) => { st.loteFiltro = id; st.aba = 'titulos'; tabs.value = 'titulos'; desenhar(); })); return; }
-      const segBox = ui.live(['titulos'], () => {
+      const segBox = ui.live(['titulos', 'clock'], () => {
         const t2 = linhasBase(); const c2 = {};
         FILTROS_TIT.forEach((f) => { c2[f.id] = t2.filter((t) => (!st.loteFiltro || t.loteId === st.loteFiltro) && f.test(t)).length; });
-        return ui.segmented({ options: FILTROS_TIT.map((f) => ({ value: f.id, label: f.label, count: c2[f.id] })), value: st.filtro, onChange: (v) => { st.filtro = v; if (tbl) tbl.setRows(filtradas()); } });
+        return ui.segmented({ options: FILTROS_TIT.map((f) => ({ value: f.id, label: f.label, count: c2[f.id] })), value: st.filtro, onChange: (v) => { st.filtro = v; notaRecusados.hidden = v !== 'recusados'; if (tbl) tbl.setRows(filtradas()); } });
       });
       const todos = linhasBase();
       const prods = [...new Set(todos.map((t) => t.produto))];
@@ -351,11 +383,12 @@
       const dtDe = ui.date({ placeholder: 'Venc. de', onChange: (v) => { st.de = v; tbl && tbl.setRows(filtradas()); } });
       const dtAte = ui.date({ placeholder: 'Venc. até', onChange: (v) => { st.ate = v; tbl && tbl.setRows(filtradas()); } });
       const chipLote = st.loteFiltro ? ui.chip('Lote ' + st.loteFiltro, { onremove: () => { st.loteFiltro = ''; desenhar(); } }) : null;
-      corpo.append(...[segBox, chipLote, ui.toolbar(busca, selProd, selSac, dtDe, dtAte)].filter(Boolean));
+      const notaRecusados = h('div.small.muted', { hidden: st.filtro !== 'recusados' }, 'Recusados reúne o que a Mesa recusou e o que o sacado contestou: o selo na linha diz qual dos dois.');
+      corpo.append(...[segBox, notaRecusados, chipLote, ui.toolbar(busca, selProd, selSac, dtDe, dtAte)].filter(Boolean));
       const lista = h('div');
       corpo.append(lista);
       const redraw = () => { if (tbl) { tbl.setRows(filtradas()); atualizarSticky(); } };
-      const off = db.on(['titulos', 'lotes', 'operacoes'], redraw);
+      const off = db.on(['titulos', 'lotes', 'operacoes', 'clock'], redraw);
       ctx.onCleanup(off);
       tbl = ui.table({ rows: filtradas(), pageSize: 20, rowKey: (r) => r.id, selectable: true, selected: st.sel, onSelect: () => atualizarSticky(), onRowClick: (t) => abrirTitulo(db.get('titulos', t.id) || t), columns: colunasTitulos(), empty: ui.empty({ icon: 'receipt-text', title: 'Nenhum título aqui', text: 'Ajuste os filtros ou importe NF-e para começar.', action: imp ? ui.btn('Importar títulos', { variant: 'primary', icon: 'upload', route: '/cedente/importar' }) : null }) });
       lista.append(tbl);
@@ -371,8 +404,8 @@
     return h('div.grid.g2', lotes.map((l) => {
       const user = db.get('users', l.userId);
       return ui.card({ title: l.id, subtitle: (l.nomeArquivo || 'importação') + ' · ' + (user ? user.nome : ''), actions: [ui.status('lote', l.status)] },
-        ui.kv([['Títulos', String(l.titulos.length)], ['Valor apto', fmt.brl(l.total)], ['Enviado em', fmt.datetime(l.criadoEm)], l.status === 'validando' && ['Meta da Mesa', ui.countdown(l.slaAte, { prefix: 'em', endLabel: 'meta estourada' })], l.decididoEm && ['Decidido em', fmt.datetime(l.decididoEm)], l.motivo && ['Motivo', l.motivo]]),
-        h('div.row', ui.btn('Ver títulos', { size: 'sm', onclick: () => onVer(l.id) })));
+        ui.kv([['Títulos', String(l.titulos.length)], ['Valor apto', fmt.brl(l.total)], ['Enviado em', fmt.datetime(l.criadoEm)], ['Quem valida', C.chk.mesaCliente(l, org.id)], l.status === 'validando' && ['Meta da Mesa', ui.countdown(l.slaAte, { prefix: 'em', endLabel: 'meta estourada' })], l.decididoEm && ['Decidido em', fmt.datetime(l.decididoEm)], l.motivo && ['Motivo', l.motivo]]),
+        h('div.row', ui.btn('Ver títulos', { size: 'sm', onclick: () => onVer(l.id) }), ...C.ext.cards('lote.cedente', l)));
     }));
   }
 
@@ -606,7 +639,7 @@
     function paneManual() {
       const m = st.manual;
       const sacs = db.where('orgs', (o) => o.kind === 'sacado').sort((a, b) => String(a.fantasia).localeCompare(String(b.fantasia)));
-      const selSac = ui.select({ searchable: true, aria: 'Sacado', value: m.sacadoId, options: [{ value: '', label: 'Escolha o sacado' }].concat(sacs.map((s) => ({ value: s.id, label: `${s.fantasia || s.nome} · ${s.rating || 'sem rating'}`, hint: fmt.cnpj(s.cnpj) }))).concat([{ value: '__novo', label: 'Novo sacado (informar CNPJ)' }]), onChange: (v) => { m.sacadoId = v; draw(); } });
+      const selSac = ui.select({ searchable: true, aria: 'Sacado', value: m.sacadoId, options: [{ value: '', label: 'Escolha o sacado' }].concat(sacs.map((s) => ({ value: s.id, label: `${s.fantasia || s.nome} · rating ${E.rating.notaPara(s.id, { perfil: 'cedente' }).nota}`, hint: fmt.cnpj(s.cnpj) }))).concat([{ value: '__novo', label: 'Novo sacado (informar CNPJ)' }]), onChange: (v) => { m.sacadoId = v; draw(); } });
       const fCnpj = ui.input({ mask: 'cnpj', placeholder: '00.000.000/0000-00', value: m.novoCnpj, onInput: (v) => { m.novoCnpj = v; } });
       const fNome = ui.input({ placeholder: 'Razão social do novo sacado', value: m.novoNome, onInput: (v) => { m.novoNome = v; } });
       const fNum = ui.input({ placeholder: 'NF 49210/001', value: m.numero, onInput: (v) => { m.numero = v; } });
@@ -686,6 +719,8 @@
           h('div.stack.tight',
             ui.callout({ tone: 'success', title: `Lote ${st.enviado} criado`, text: `${fmt.plural(l ? l.titulos.length : 0, 'título entrou', 'títulos entraram')} na fila da Mesa, vindos de ${st.nomes.join(', ')}.` }),
             l && l.status === 'validando' ? h('div.small', 'Meta da Mesa: ', ui.countdown(l.slaAte, { prefix: 'em', endLabel: 'meta estourada' })) : l ? h('div.small', 'Situação: ', ui.status('lote', l.status)) : null,
+            l ? h('div.small', C.chk.mesaCliente(l, org.id)) : null,
+            h('div', ui.btn('Como os títulos são checados', { size: 'sm', variant: 'ghost', icon: 'list-checks', onclick: () => C.chk.abrirComoChecados(db.get('titulos', (l && l.titulos[0]) || '') ? db.get('titulos', l.titulos[0]).produto : null, 'cedente') })),
             h('div.row', ui.btn('Ver lote nos títulos', { variant: 'primary', route: '/cedente/titulos?aba=lotes' }), ui.btn('Importar mais', { onclick: () => { st.passo = 0; st.brutas = []; st.linhas = []; st.enviado = null; st.aceite = false; draw(); } }))));
       }
       const validas = st.linhas.filter((l) => l.incluir && !l.temErro);
@@ -696,7 +731,8 @@
       return h('div.stack',
         ui.card({ title: 'Resumo do envio' },
           ui.kv([['Linhas válidas', `${validas.length} somando ${fmt.brl(soma)}`], ['Linhas fora do envio', String(excl)], ['Origem', st.nomes.join(', ')]])),
-        ui.callout({ tone: 'info', icon: 'hourglass', title: `A Mesa responde em até ${sla.horas}h úteis`, text: `${sla.primeira ? 'Primeira operação da empresa, a meta é de 24h úteis. ' : ''}A Mesa trabalha das 8h às 18h em dias úteis. Previsão: ${fmt.datetime(sla.ate)}.` }),
+        C.chk.previaImportacao(validas, org.id),
+        ui.callout({ tone: 'info', icon: 'hourglass', title: `A Mesa responde em até ${sla.horas}h úteis`, text: `${sla.primeira ? 'Primeira operação da empresa, a meta é de 24h úteis. ' : ''}${C.chk.horarioMesa(org.id)}Previsão: ${fmt.datetime(sla.ate)}.` }),
         ui.card({ title: 'Confirmar e enviar' }, chk,
           h('div.sp-3'),
           h('div.row.between', ui.btn('Voltar à revisão', { variant: 'ghost', icon: 'arrow-left', onclick: () => { st.passo = 1; draw(); } }),
@@ -728,8 +764,8 @@
     const bloqueada = org.status !== 'ativo';
     const pre = String(ctx.query.titulos || '').split(',').map((s) => s.trim()).filter(Boolean);
     const taxaQ = parseFloat(String(ctx.query.taxa || '').replace(',', '.'));
-    const disp = () => titulosDoCedente(org.id).filter((t) => t.status === 'disponivel');
-    const st = { passo: 0, sel: new Set(pre.filter((id) => { const t = db.get('titulos', id); return t && t.orgId === org.id && t.status === 'disponivel'; })),
+    const disp = () => titulosDoCedente(org.id).filter(E.tituloOfertavel);
+    const st = { passo: 0, sel: new Set(pre.filter((id) => { const t = db.get('titulos', id); return t && t.orgId === org.id && E.tituloOfertavel(t); })),
       canal: 'vitrine', finAlvo: null, regresso: null, tetoOn: false, teto: null, validadeH: 24,
       taxa: taxaQ > 0 ? taxaQ : 1.85, aceite: false, erro: '' };
     const root = h('div.stack',
@@ -804,7 +840,8 @@
 
     function passoTitulos() {
       const todos = disp();
-      if (!todos.length) return ui.card({ title: 'Títulos disponíveis' }, ui.empty({ icon: 'receipt-text', title: 'Nenhum título disponível', text: 'Importe NF-e e aguarde a validação da Mesa antes de montar a operação.', action: ui.btn('Importar títulos', { variant: 'primary', icon: 'upload', route: '/cedente/importar' }) }));
+      const pendCard = () => { const pend = titulosDoCedente(org.id).filter((t) => t.status === 'pendencia_documento'); return pend.length ? ui.callout({ tone: 'warn', icon: 'triangle-alert', title: `${fmt.plural(pend.length, 'título em pendência de documento não entra', 'títulos em pendência de documento não entram')} na operação`, text: 'O programa exige o comprovante de entrega ou aceite. Anexe o documento para o título ficar disponível para antecipar.', children: h('div.stack.tight', pend.map((t) => h('div.row.between', h('span.small', h('strong.mono', t.numero), ' · ' + fmt.brl(t.valor)), ui.btn('Anexar comprovante', { size: 'sm', icon: 'upload', onclick: () => { const p = reenviarDoc(t); if (p && p.then) p.then(() => draw()); } })))) }) : null; };
+      if (!todos.length) return h('div.stack', pendCard(), ui.card({ title: 'Títulos disponíveis' }, ui.empty({ icon: 'receipt-text', title: 'Nenhum título disponível', text: 'Importe NF-e e aguarde a validação da Mesa antes de montar a operação.', action: ui.btn('Importar títulos', { variant: 'primary', icon: 'upload', route: '/cedente/importar' }) })));
       const prods = prodsSel();
       const travaOutro = prods.length === 1 ? prods[0] : null;
       const lar = E.lar(org.id);
@@ -825,6 +862,7 @@
       });
       const pm = selTitulos().length ? prazoMedioDe(selTitulos()) : 0;
       return h('div.stack',
+        pendCard(),
         ui.card({ title: 'Escolha os títulos', subtitle: 'Uma operação aceita um programa de produto por vez.' }, tbl),
         ui.callout({ tone: 'info', title: st.sel.size ? `${fmt.plural(st.sel.size, 'selecionado', 'selecionados')}, face ${fmt.brl(face)}, prazo médio ${pm} dias` : 'Nenhum título selecionado', text: travaOutro ? `Programa travado em ${(db.get('produtos', travaOutro) || {}).nome}. Desmarque tudo para trocar.` : 'Selecione títulos do mesmo programa.' }),
         estourou ? ui.callout({ tone: 'error', title: 'Acima do limite disponível (LAR)', text: `Face ${fmt.brl(face)} supera os ${fmt.brl(lar.disponivel)} livres. Retire títulos ou aguarde liberações.` }) : null,
@@ -862,24 +900,25 @@
         { value: 'sem', label: 'Sem regresso', hint: semRegressoOff ? `O programa ${prod.nome} só admite operação com regresso` : 'Risco do sacado, taxa maior', icon: 'shield-check', disabled: semRegressoOff },
       ] });
       const drawerRegresso = h('div', ui.link('O que é regresso?', '#', { onclick: (e) => { e.preventDefault(); ui.drawer({ title: 'Regresso', icon: 'rotate-ccw', body: h('div.stack',
-        h('p', 'Com regresso, se o sacado não pagar no vencimento, o financiador pode pedir a recompra e você paga o saldo mais multa de 2% e mora de 1% ao mês.'),
+        h('p', `Com regresso, se o sacado não pagar no vencimento, o financiador pode pedir a recompra e você paga o saldo mais ${E.pv.regraTexto({ produtoId: prod.id, cedenteId: org.id })}. Os valores são os do programa e do financiador no momento do aceite e ficam congelados na operação.`),
         h('p', 'Sem regresso, quem assume o risco do sacado é o financiador, e a taxa reflete isso. Nem todo programa admite: o Premium, por exemplo, só opera com regresso.'),
         h('p.small.muted', 'A modalidade escolhida aqui fica registrada na trilha da operação.')) }); } }));
 
       const pm = prazoMedioDe(selTitulos());
       let sug = null;
       try { sug = E.ia.sugerirTaxa({ produto: prodId, prazoMedio: pm }); } catch (e) { sug = null; }
-      if (st.teto === null && sug) st.teto = sug.sugerida;
+      const fxTeto = E.faixaTeto({ produtoId: prodId }); const noFaixa = (v) => C.round2(Math.min(fxTeto.max, Math.max(fxTeto.min, v)));
+      if (st.teto === null && sug) st.teto = noFaixa(sug.sugerida);
       const swTeto = ui.switch({ label: 'Teto de aceite automático', hint: 'Ofertas iguais ou melhores que o teto fecham sozinhas, mesmo de madrugada', checked: st.tetoOn, onChange: (v) => { st.tetoOn = v; draw(); } });
-      const numTeto = ui.numeric({ suffix: '% a.m.', value: st.teto, min: 1.2, max: 3.5, decimals: 2, onInput: (v) => { st.teto = v; }, onBlur: (v) => { st.teto = v; draw(); } });
-      const sldTeto = ui.slider({ min: 1.2, max: 3.5, step: 0.01, value: st.teto || 1.85, format: (v) => fmt.taxa(v), aria: 'Teto de aceite', onChange: (v) => { st.teto = C.round2(v); try { numTeto.value = st.teto; } catch (e) { /* */ } atualizaLado(); } });
+      const numTeto = ui.numeric({ suffix: '% a.m.', value: st.teto, min: fxTeto.min, max: fxTeto.max, decimals: 2, onInput: (v) => { st.teto = v; }, onBlur: (v) => { st.teto = v; draw(); } });
+      const sldTeto = ui.slider({ min: fxTeto.min, max: fxTeto.max, step: 0.01, value: noFaixa(st.teto || sug && sug.sugerida || fxTeto.min), format: (v) => fmt.taxa(v), aria: 'Teto de aceite', onChange: (v) => { st.teto = C.round2(v); try { numTeto.value = st.teto; } catch (e) { /* */ } atualizaLado(); } });
       const cardTeto = ui.card({ title: 'Aceite automático', subtitle: 'Opcional. Sem teto, cada oferta espera o seu clique.' }, swTeto,
-        st.tetoOn ? h('div.stack.tight', ui.field({ label: 'Aceitar sozinho até', required: true }, numTeto), sldTeto,
-          h('div.small.muted', 'O motor só aceita ofertas dentro da sua política e do seu limite. O teto fica na trilha.')) : null);
+        st.tetoOn ? h('div.stack.tight', ui.field({ label: 'Aceitar sozinho até', required: true, hint: `Entre ${fmt.taxa(fxTeto.min)} e ${fmt.taxa(fxTeto.max)}, a mesma faixa de quando você edita o teto depois de publicar.` }, numTeto), sldTeto,
+          h('div.small.muted', 'O motor só aceita ofertas dentro da sua política e do seu limite. O teto fica na trilha; subir o teto acima deste valor depois de publicar pede confirmação.')) : null);
       const cardIA = sug ? ui.card({ class: 'card-ai', title: h('span', ui.ai('Assistente'), ' Sugestão de preço') },
         faixaPreco(sug, Math.max(1, sug.faixa[0] - 0.3), sug.faixa[1] + 0.3),
         h('ul.ced-why', sug.racional.slice(0, 3).map((r) => h('li.small.muted', r))),
-        h('div.row', ui.btn('Usar sugestão', { variant: 'ai', icon: 'sparkles', onclick: () => { st.teto = sug.sugerida; st.tetoOn = true; draw(); ui.toast('Sugestão aplicada no teto', { type: 'success', text: `Você decide: o aceite automático usa até ${fmt.taxa(sug.sugerida)}` }); } }))) : null;
+        h('div.row', ui.btn('Usar sugestão', { variant: 'ai', icon: 'sparkles', onclick: () => { st.teto = noFaixa(sug.sugerida); st.tetoOn = true; draw(); ui.toast('Sugestão aplicada no teto', { type: 'success', text: `Você decide: o aceite automático usa até ${fmt.taxa(st.teto)}` }); } }))) : null;
 
       const selVal = ui.select({ aria: 'Validade da oferta', value: st.validadeH, options: [{ value: 6, label: '6 horas' }, { value: 24, label: '24 horas' }, { value: 48, label: '48 horas' }, { value: 72, label: '72 horas' }], onChange: (v) => { st.validadeH = v; draw(); } });
       return h('div.stack',
@@ -898,7 +937,7 @@
       const prodId = prodsSel()[0] || 'premium';
       const selic = E.selicAm();
       const pg = E.prazoPagamento(now());
-      const corte = (() => { const t = cal.sp(now()); return cal.spTs(t.y, t.m, t.d, 14, 30); })();
+      const corte = (() => { const t = cal.sp(now()); const [ch, cm] = db.cfg().cutoffAceite.split(':').map(Number); return cal.spTs(t.y, t.m, t.d, ch, cm); })();
       const antesCorte = cal.isUtil(now()) && now() <= corte;
       const bigEl = h('div.ced-big.num', fmt.taxa(st.taxa));
       const resBox = h('div.stack');
@@ -921,8 +960,8 @@
           sld, bigEl, h('div.small.muted', 'taxa simulada ao mês')),
         ui.card({ title: 'Resultado na taxa simulada' }, resBox,
           h('div.sp-3'),
-          ui.callout({ tone: antesCorte ? 'success' : 'warn', icon: 'clock', title: antesCorte ? 'Você está antes do corte das 14h30' : 'Você está após o corte das 14h30',
-            text: `Aceite até 14h30 em dia útil paga no mesmo dia até 17h. Agora: ${fmt.time(now())}${antesCorte ? `, faltam ${fmt.dur(corte - now())} para o corte` : ', o pagamento cai no próximo dia útil'}. Previsão desta simulação: ${fmt.datetime(pg.limite)}.` })),
+          ui.callout({ tone: antesCorte ? 'success' : 'warn', icon: 'clock', title: antesCorte ? `Você está antes do corte das ${E.met.corte().aceite}` : `Você está após o corte das ${E.met.corte().aceite}`,
+            text: `Aceite até ${E.met.corte().aceite} em dia útil paga no mesmo dia até ${E.met.corte().pagamento}. Agora: ${fmt.time(now())}${antesCorte ? `, faltam ${fmt.dur(corte - now())} para o corte` : ', o pagamento cai no próximo dia útil'}. Previsão desta simulação: ${fmt.datetime(pg.limite)}.` })),
         ui.card({ title: 'Comparar taxas', subtitle: 'Mesma face e prazo, 5 cenários' },
           ui.table({ dense: true, rows: taxas, rowKey: (r) => r.taxa, columns: [
             { key: 'taxa', label: 'Taxa a.m.', render: (r) => h('strong.num', fmt.taxa(r.taxa)) },
@@ -940,22 +979,24 @@
       const prodId = prodsSel()[0] || 'premium';
       const sim = E.simular({ face, prazoDias: pm, taxaAm: st.taxa, produtoId: prodId });
       const fin = st.canal === 'balcao' ? db.get('orgs', st.finAlvo) : null;
-      const chk = ui.checkbox({ label: 'Li e aceito os Termos de uso e o modelo de cessão', checked: st.aceite, onChange: (v) => { st.aceite = v; draw(); } });
+      const termos = E.pac ? E.pac.versoesResumo([org.id].concat(st.canal === 'balcao' && st.finAlvo ? [st.finAlvo] : [])) : [];
       return h('div.stack',
         st.erro ? ui.callout({ tone: 'error', title: 'Não foi possível publicar', text: st.erro }) : null,
         ui.card({ title: 'Títulos', subtitle: `${fmt.plural(tits.length, 'título', 'títulos')}, programa ${(db.get('produtos', prodId) || {}).nome}` },
           h('ul.ced-manlist', tits.map((t) => h('li.ced-lote', h('div.grow', h('strong.small.mono', t.numero), h('div.small.muted', `${(sacadoDe(t) || {}).fantasia || 'sacado'} · vence ${fmt.date(t.vencimento)}`)), h('span.num', fmt.brl(t.valor)))))),
         ui.card({ title: 'Condições' },
           ui.kv([['Canal', st.canal === 'vitrine' ? 'Vitrine (leilão aberto)' : `Balcão (${(fin && (fin.fantasia || fin.nome)) || '—'})`], ['Regresso', st.regresso === 'com' ? 'Com regresso' : 'Sem regresso'], ['Teto automático', st.tetoOn ? `até ${fmt.taxa(st.teto)}` : 'desligado'], ['Validade', `${st.validadeH} horas`], ['Taxa simulada', fmt.taxa(st.taxa)], ['Líquido estimado', fmt.brl(sim.liquido)]])),
-        ui.card({ title: 'Confirmar e publicar' }, chk,
+        C.ext && C.ext.publicacaoExtras ? C.ext.publicacaoExtras({ tits, prodId, st, org, face, pm }) : null,
+        ui.card({ title: 'Confirmar e publicar', subtitle: 'O botão é a confirmação: o resumo, os termos em vigor e o que você viu ficam registrados na trilha.' },
+          C.contratosUI ? C.contratosUI.termosEmVigor(termos, 'Ao publicar, valem') : null,
           h('div.sp-3'),
           h('div.row.between', ui.btn('Voltar à simulação', { variant: 'ghost', icon: 'arrow-left', onclick: () => { st.passo = 2; draw(); } }),
-            ui.btn('Publicar operação', { variant: 'primary', icon: 'megaphone', disabled: !st.aceite || !pub || bloqueada, title: !pub ? C.cannotMsg('publicar') : bloqueada ? 'Cadastro não ativo' : !st.aceite ? 'Aceite os termos para publicar' : '', onclick: async () => {
+            ui.btn('Publicar operação', { variant: 'primary', icon: 'megaphone', disabled: !pub || bloqueada, title: !pub ? C.cannotMsg('publicar') : bloqueada ? 'Cadastro não ativo' : '', onclick: async () => {
               const regTxt = st.regresso === 'com' ? 'com regresso' : 'sem regresso';
               const okk = await ui.confirm({ title: 'Publicar operação?', text: `Face ${fmt.brl(face)}, ${fmt.plural(tits.length, 'título', 'títulos')}, ${regTxt}. A publicação e o snapshot do que você viu entram na trilha.`, confirmLabel: 'Publicar' });
               if (!okk) return;
               const r = E.criarOperacao({ cedenteId: org.id, userId: session.get().userId, tituloIds: tits.map((t) => t.id), canal: st.canal, financiadorAlvoId: st.finAlvo, regresso: st.regresso === 'com', tetoTaxa: st.tetoOn ? st.teto : null, validadeH: st.validadeH,
-                snapshotTela: { tela: 'Revisão e publicação da operação', taxaSimulada: st.taxa, liquidoEstimado: sim.liquido, face, prazoMedio: pm, tetoTaxa: st.tetoOn ? st.teto : null, validadeH: st.validadeH, canal: st.canal, regresso: regTxt, termos: 'Termos Cedy 0.1 + modelo de cessão v0.1' } });
+                snapshotTela: { tela: 'Revisão e publicação da operação', taxaSimulada: st.taxa, liquidoEstimado: sim.liquido, face, prazoMedio: pm, tetoTaxa: st.tetoOn ? st.teto : null, validadeH: st.validadeH, canal: st.canal, regresso: regTxt, termos: termos.join(' · ') || 'Termos Cedy' } });
               if (!r.ok) { st.erro = r.erro; draw(); return; }
               ui.toast('Operação publicada', { type: 'success', text: `${r.op.id} na ${st.canal === 'vitrine' ? 'Vitrine' : 'Balcão'}.` });
               C.router.go('/cedente/operacoes/' + r.op.id);

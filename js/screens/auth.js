@@ -236,38 +236,50 @@
         ui.btn('Definir nova senha', { variant: 'primary', size: 'lg', block: true, icon: 'arrow-right', onclick: () => C.router.go('/recuperar/nova?email=' + encodeURIComponent(em)) }),
         h('div.auth-links', ui.link('Voltar ao login', '/entrar'), ui.link('Usar outro e-mail', '/recuperar'))));
   }
-  function passScore(s) { let n = 0; if (s.length >= 8) n++; if (/[a-z]/.test(s) && /[A-Z]/.test(s)) n++; if (/\d/.test(s)) n++; if (/[^A-Za-z0-9]/.test(s)) n++; return n; }
-  /** medidor de força com regras; retorna {el, update(valor)} */
-  function strengthMeter(withRules) {
+  /* Política de senha única (cadastro e redefinição): tamanho mínimo vem de seguranca.senhaMin (Superadmin > Segurança), com letras e número. */
+  const senhaMin = () => Number((db.cfg().seguranca || {}).senhaMin) || 10;
+  const SENHA_MSG = () => `Mínimo de ${senhaMin()} caracteres, com letras e número.`;
+  const senhaRegras = (v) => [[`${senhaMin()} ou mais caracteres`, v.length >= senhaMin()], ['Pelo menos uma letra', /[A-Za-zÀ-ÿ]/.test(v)], ['Pelo menos um número', /\d/.test(v)]];
+  const senhaOk = (v) => senhaRegras(String(v || '')).every(([, good]) => good);
+  /** 0 a 4 barras: até 2 enquanto a política não é atendida; 3 ao atender; 4 com maiúscula e minúscula ou símbolo */
+  function passScore(v) { if (!v) return 0; if (!senhaOk(v)) return Math.min(2, senhaRegras(v).filter(([, g]) => g).length); return (/[a-z]/.test(v) && /[A-Z]/.test(v)) || /[^A-Za-z0-9]/.test(v) ? 4 : 3; }
+  /** medidor de força com a lista de regras; retorna {el, update(valor)} */
+  function strengthMeter() {
     const meter = h('div.auth-strength', [1, 2, 3, 4].map(() => h('i')));
-    const rules = withRules ? h('ul.auth-rules') : null;
-    const el = h('div.auth-meter', meter, rules);
+    const rules = h('ul.auth-rules');
+    const el = h('div.auth-meter', meter, rules, h('div.small.muted', 'Maiúsculas, minúsculas e símbolos deixam a senha mais forte.'));
     function update(v) {
       const n = passScore(v);
       [...meter.children].forEach((b, i) => (b.className = i < n ? 'on-' + n : ''));
-      if (rules) C.mount(rules, [['8 ou mais caracteres', v.length >= 8], ['Maiúscula e minúscula', /[a-z]/.test(v) && /[A-Z]/.test(v)], ['Um número', /\d/.test(v)], ['Um símbolo (!@#…)', /[^A-Za-z0-9]/.test(v)]].map(([t, good]) => h('li', { class: good && 'ok' }, icon(good ? 'check' : 'circle', 13), t)));
+      C.mount(rules, senhaRegras(v).map(([t, good]) => h('li', { class: good && 'ok' }, icon(good ? 'check' : 'circle', 13), t)));
     }
     update('');
     return { el, update };
   }
+  /** campo de senha com o mesmo medidor, dica e validação nas duas telas */
+  function senhaCampo(o) {
+    const sm = strengthMeter();
+    const input = ui.input({ type: 'password', value: o.value, autocomplete: 'new-password', onInput: (v) => sm.update(v) });
+    const field = ui.field({ label: o.label, required: true, hint: SENHA_MSG() }, input);
+    input.addEventListener('change', () => { if (senhaOk(input.value)) field.setError(''); });
+    setTimeout(() => sm.update(String(input.value || '')), 0);
+    return { field, input, meter: sm };
+  }
   function renderNovaSenha(ctx) {
-    const pwIn = ui.input({ type: 'password', placeholder: 'Mínimo de 8 caracteres', autocomplete: 'new-password', onInput: (v) => sm.update(v) });
-    const pw = ui.field({ label: 'Nova senha', required: true }, pwIn);
-    pwIn.addEventListener('change', () => pw.setError(''));
-    const sm = strengthMeter(true);
+    const sc = senhaCampo({ label: 'Nova senha' }); const pw = sc.field; const pwIn = sc.input; const sm = sc.meter;
     function save() {
       const v = String(pwIn.value || ''); pw.setError('');
-      if (passScore(v) < 2 || v.length < 8) { pw.setError('Escolha uma senha mais forte (mínimo de 8 caracteres, com letras e número).'); return; }
+      if (!senhaOk(v)) { pw.setError(SENHA_MSG()); return; }
       C.router.go('/entrar'); ui.toast('Senha redefinida', { type: 'success', text: 'Entre com a nova senha.' });
     }
     return pubShell(
       authHead('Crie a nova senha', `Conta: ${ctx.query.email || 'verifique seu e-mail'}.`),
-      ui.card({ title: 'Nova senha' }, pw, sm.el,
+      ui.card({ title: 'Nova senha' }, h('div.stack.tight', pw, sm.el),
         ui.btn('Salvar e voltar ao login', { variant: 'primary', size: 'lg', block: true, icon: 'check', onclick: save })));
   }
 
   /* ------------------------------ cadastro -------------------------------- */
-  const W0 = { perfil: 'cedente', cnpj: '', razao: '', fantasia: '', cidade: '', uf: '', porte: '', segmento: '', tel: '', faturamento: 0, receitaOk: false, nome: '', cpf: '', cargo: '', email: '', senha: '', termos: false, lgpd: false, convite: null };
+  const W0 = { perfil: 'cedente', cnpj: '', razao: '', fantasia: '', cidade: '', uf: '', porte: '', segmento: '', tel: '', faturamento: 0, receitaOk: false, tipoVeiculo: '', administrador: '', gestor: '', regulamento: '', nome: '', cpf: '', cargo: '', email: '', senha: '', termos: false, lgpd: false, convite: null };
   const W = Object.assign({}, W0);
   const resetW = () => Object.assign(W, W0);
   const STEPS = ['Perfil', 'Empresa', 'Responsável', 'Verificação'];
@@ -315,12 +327,14 @@
       locked && ui.callout({ tone: 'info', title: 'Convite de originador', text: 'Este convite é para cadastro como cedente.' }),
       radio, navBtns(step, null, () => { W.perfil = radio.value; C.router.go('/cadastro/' + (step + 2) + WIZ_Q()); })));
   }
+  const TIPOS_VEICULO = [{ value: 'fidc', label: 'FIDC' }, { value: 'factoring', label: 'Factoring' }, { value: 'banco', label: 'Banco' }, { value: 'esc', label: 'ESC (Empresa Simples de Crédito)' }];
   function stepEmpresa(ctx, step) {
     applyConvite(ctx);
     if (cadastrosBloqueados()) return cadastroPausado(step);
+    const isFin = W.perfil === 'financiador';
     const cnpjIn = ui.input({ mask: 'cnpj', placeholder: '00.000.000/0001-00', value: W.cnpj });
-    const cnpj = ui.field({ label: 'CNPJ', required: true, hint: 'Demonstração: 11.444.777/0001-61 é um CNPJ válido.' }, cnpjIn);
-    const fantIn = ui.input({ placeholder: 'Como a empresa é conhecida', value: W.fantasia });
+    const cnpj = ui.field({ label: isFin ? 'CNPJ do fundo ou da instituição' : 'CNPJ', required: true, hint: 'Demonstração: 11.444.777/0001-61 é um CNPJ válido.' }, cnpjIn);
+    const fantIn = ui.input({ placeholder: isFin ? 'Como o fundo ou a instituição é conhecido' : 'Como a empresa é conhecida', value: W.fantasia });
     const fant = ui.field({ label: 'Nome fantasia', required: true }, fantIn);
     const razaoIn = ui.input({ placeholder: 'Preenchida pela busca na Receita', value: W.razao });
     const razao = ui.field({ label: 'Razão social', required: true }, razaoIn);
@@ -332,45 +346,60 @@
     const segF = ui.field({ label: 'Segmento', required: true }, seg);
     const fatIn = ui.currency({ value: W.faturamento, aria: 'Faturamento mensal médio' });
     const fat = ui.field({ label: 'Faturamento mensal médio', required: true, hint: 'Usado para estimar o seu limite (LAR).' }, fatIn);
+    /* dados próprios do financiador (decisão 19 A): tipo de veículo, administrador, gestor e regulamento */
+    const tipoSel = ui.select({ placeholder: 'Escolha o tipo de veículo', aria: 'Tipo de veículo', value: W.tipoVeiculo || undefined, options: TIPOS_VEICULO });
+    const tipoF = ui.field({ label: 'Tipo de veículo', required: true }, tipoSel);
+    const admIn = ui.input({ placeholder: 'Nome do administrador fiduciário', value: W.administrador });
+    const admF = ui.field({ label: 'Administrador', required: true, hint: 'Obrigatório para FIDC. Nos demais tipos, informe se houver.' }, admIn);
+    const gestIn = ui.input({ placeholder: 'Nome da gestora', value: W.gestor });
+    const gestF = ui.field({ label: 'Gestor', required: true, hint: 'Obrigatório para FIDC. Nos demais tipos, informe se houver.' }, gestIn);
+    const regIn = ui.input({ placeholder: 'Link do regulamento ou número do registro', value: W.regulamento });
+    const regF = ui.field({ label: 'Regulamento ou registro', required: true, hint: 'Regulamento do fundo, ou registro no órgão regulador (CVM, Banco Central). O arquivo segue na etapa de documentos.' }, regIn);
+    const exigeAdmGest = () => tipoSel.value === 'fidc';
     const rc = h('div');
-    [[cnpj, cnpjIn], [fant, fantIn], [razao, razaoIn], [loc, locIn], [tel, telIn], [segF, seg], [fat, fatIn]].forEach(([f, c]) => c.addEventListener('change', () => f.setError('')));
+    /* cada campo: [field, controle, validador (true = ok), mensagem]. Erro só some quando o campo está válido, inclusive após preenchimento programático (busca na Receita). */
+    const MSG = { cnpj: 'CNPJ inválido. Confira os 14 dígitos.', fant: 'Informe o nome fantasia.', razao: 'Informe a razão social.', loc: 'Informe cidade e UF, como em Sorocaba / SP.', tel: 'Informe o telefone com DDD.', seg: 'Escolha o segmento.', fat: 'Informe o faturamento mensal médio.', tipo: 'Escolha o tipo de veículo.', adm: 'Informe o administrador do FIDC.', gest: 'Informe o gestor do FIDC.', reg: 'Informe o link do regulamento ou o número do registro.' };
+    const locOk = () => { const m = String(locIn.value || '').split('/'); return !!trim(m[0]) && !!trim(m[1]); };
+    const campos = [[cnpj, cnpjIn, () => cnpjValido(cnpjIn.value), MSG.cnpj], [fant, fantIn, () => !!trim(fantIn.value), MSG.fant], [razao, razaoIn, () => !!trim(razaoIn.value), MSG.razao], [loc, locIn, locOk, MSG.loc], [tel, telIn, () => digits(telIn.value).length >= 10, MSG.tel]]
+      .concat(isFin ? [[tipoF, tipoSel, () => !!tipoSel.value, MSG.tipo], [admF, admIn, () => !exigeAdmGest() || !!trim(admIn.value), MSG.adm], [gestF, gestIn, () => !exigeAdmGest() || !!trim(gestIn.value), MSG.gest], [regF, regIn, () => !!trim(regIn.value), MSG.reg]] : [[segF, seg, () => !!seg.value, MSG.seg], [fat, fatIn, () => fatIn.value > 0, MSG.fat]]);
+    const revalida = () => campos.forEach(([f, , ok]) => { if (ok()) f.setError(''); });
+    campos.forEach(([f, c, ok]) => c.addEventListener('change', () => { if (ok()) f.setError(''); }));
+    tipoSel.addEventListener('change', revalida);
     function collect() {
       W.cnpj = cnpjIn.value; W.fantasia = fantIn.value; W.razao = razaoIn.value; W.faturamento = fatIn.value || 0; W.segmento = seg.value || ''; W.tel = telIn.value;
+      W.tipoVeiculo = tipoSel.value || ''; W.administrador = admIn.value; W.gestor = gestIn.value; W.regulamento = regIn.value;
       const m = String(locIn.value || '').split('/'); W.cidade = trim(m[0]); W.uf = trim(m[1]).toUpperCase();
     }
     const busy = h('span.auth-busy');
     const buscarBtn = ui.btn('Buscar na Receita', { variant: 'secondary', icon: 'search', onclick: buscar });
     function buscar() {
       cnpj.setError('');
-      if (!cnpjValido(cnpjIn.value)) { cnpj.setError('CNPJ inválido. Confira os 14 dígitos.'); return; }
+      if (!cnpjValido(cnpjIn.value)) { cnpj.setError(MSG.cnpj); return; }
       C.mount(busy, ui.spinner(18)); buscarBtn.disabled = true;
       setTimeout(() => {
         C.mount(busy, ''); buscarBtn.disabled = false;
-        const nm = trim(fantIn.value || W.fantasia) || 'Sua Empresa';
+        const nm = trim(fantIn.value || W.fantasia) || (isFin ? 'Seu Fundo' : 'Sua Empresa');
         W.cnpj = cnpjIn.value; W.receitaOk = true; W.razao = nm.replace(/\s+(Ltda|LTDA|S\.?A\.?)\.?$/i, '') + ' Ltda'; W.fantasia = nm; W.cidade = 'São Paulo'; W.uf = 'SP'; W.porte = 'Pequeno';
         razaoIn.value = W.razao; fantIn.value = W.fantasia; locIn.value = 'São Paulo / SP';
-        C.mount(rc, ui.callout({ tone: 'success', title: 'Dados encontrados na Receita', text: `${W.razao} · situação ativa, fundada há 6 anos · CNAE 46.39-7-01 · porte Pequeno. Confira e ajuste se preciso.` }));
+        revalida(); /* o preenchimento é por código, não dispara "change": limpa os erros dos campos que agora estão válidos */
+        C.mount(rc, ui.callout({ tone: 'success', title: 'Dados encontrados na Receita', text: isFin ? `${W.razao} · situação ativa. Confira e ajuste se preciso.` : `${W.razao} · situação ativa, fundada há 6 anos · CNAE 46.39-7-01 · porte Pequeno. Confira e ajuste se preciso.` }));
       }, 800);
     }
     if (W.receitaOk) C.mount(rc, ui.callout({ tone: 'success', title: 'Dados da Receita confirmados', text: `${W.razao} · situação ativa.` }));
     function next() {
       collect();
-      cnpj.setError(''); fant.setError(''); razao.setError(''); loc.setError(''); tel.setError(''); segF.setError(''); fat.setError('');
+      campos.forEach(([f]) => f.setError(''));
       let bad = false;
-      if (!cnpjValido(W.cnpj)) { cnpj.setError('CNPJ inválido. Confira os 14 dígitos.'); bad = true; }
+      if (!cnpjValido(W.cnpj)) { cnpj.setError(MSG.cnpj); bad = true; }
       else if (db.all('orgs').some((o) => digits(o.cnpj) === digits(W.cnpj))) { cnpj.setError('Este CNPJ já tem cadastro na Cedy. Entre com seu e-mail ou fale com a Mesa de Operações.'); bad = true; }
-      if (!trim(W.fantasia)) { fant.setError('Informe o nome fantasia.'); bad = true; }
-      if (!trim(W.razao)) { razao.setError('Informe a razão social.'); bad = true; }
-      if (!W.cidade || !W.uf) { loc.setError('Informe cidade e UF, como em Sorocaba / SP.'); bad = true; }
-      if (digits(W.tel).length < 10) { tel.setError('Informe o telefone com DDD.'); bad = true; }
-      if (!W.segmento) { segF.setError('Escolha o segmento.'); bad = true; }
-      if (!(W.faturamento > 0)) { fat.setError('Informe o faturamento mensal médio.'); bad = true; }
+      campos.slice(1).forEach(([f, , ok, msg]) => { if (!ok()) { f.setError(msg); bad = true; } });
       if (bad) { const first = document.querySelector('.has-error'); if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
       C.router.go('/cadastro/' + (step + 2) + WIZ_Q());
     }
-    return wizardShell(step, ui.card({ title: 'Dados da empresa', subtitle: 'Buscamos na Receita para você não digitar tudo.' },
+    return wizardShell(step, ui.card({ title: isFin ? 'Dados do fundo ou da instituição' : 'Dados da empresa', subtitle: 'Buscamos na Receita para você não digitar tudo.' },
       h('div.auth-cnpj', cnpj, h('div.auth-cnpj-act', buscarBtn, busy)), rc,
-      ui.grid(2, fant, razao), ui.grid(2, loc, tel), ui.grid(2, segF, fat),
+      ui.grid(2, fant, razao), ui.grid(2, loc, tel),
+      isFin ? h('div.stack.tight', ui.callout({ tone: 'info', title: 'Dados do veículo de investimento', text: 'A Mesa confere o tipo de veículo, o administrador, o gestor e o regulamento antes de liberar a Vitrine.' }), ui.grid(2, tipoF, regF), ui.grid(2, admF, gestF)) : ui.grid(2, segF, fat),
       W.perfil === 'cedente' && ui.callout({ tone: 'info', title: 'Referência de elegibilidade', text: 'O programa Premium usa como referência cerca de R$ 400 mil/mês de faturamento. Empresas menores entram em lista de espera com outros programas, sem bloqueio: você pode concluir o cadastro.' }),
       navBtns(step, () => { collect(); C.router.go(WIZ_BACK(step) + WIZ_Q()); }, next)));
   }
@@ -384,13 +413,10 @@
     const cargo = ui.field({ label: 'Cargo', required: true }, cargoIn);
     const emailIn = ui.input({ type: 'email', placeholder: 'voce@empresa.com.br', value: W.email, autocomplete: 'email' });
     const email = ui.field({ label: 'E-mail corporativo', required: true }, emailIn);
-    const sm = strengthMeter(false);
-    const pwIn = ui.input({ type: 'password', value: W.senha, autocomplete: 'new-password', onInput: (v) => sm.update(v) });
-    const pw = ui.field({ label: 'Senha', required: true, hint: 'Mínimo de 8 caracteres, com letras e número.' }, pwIn);
-    setTimeout(() => sm.update(String(pwIn.value || '')), 0);
+    const sc = senhaCampo({ label: 'Senha', value: W.senha }); const pw = sc.field; const pwIn = sc.input; const sm = sc.meter;
     const t1 = ui.checkbox({ label: h('span', 'Li e aceito os ', h('a.link', { href: '#/cadastro/3', onclick: (e) => { e.preventDefault(); e.stopPropagation(); termoDrawer('termos'); } }, 'Termos de Uso'), ' e o Termo Individual do Usuário'), checked: W.termos, onChange: (v) => (W.termos = v) });
     const t2 = ui.checkbox({ label: h('span', 'Autorizo o tratamento dos dados ', h('a.link', { href: '#/cadastro/3', onclick: (e) => { e.preventDefault(); e.stopPropagation(); termoDrawer('lgpd'); } }, 'conforme a LGPD')), checked: W.lgpd, onChange: (v) => (W.lgpd = v) });
-    [[nome, nomeIn], [cpf, cpfIn], [cargo, cargoIn], [email, emailIn], [pw, pwIn]].forEach(([f, c]) => c.addEventListener('change', () => f.setError('')));
+    [[nome, nomeIn, () => trim(nomeIn.value).length >= 5], [cpf, cpfIn, () => cpfValido(cpfIn.value)], [cargo, cargoIn, () => !!trim(cargoIn.value)], [email, emailIn, () => emailValido(emailIn.value)], [pw, pwIn, () => senhaOk(String(pwIn.value || ''))]].forEach(([f, c, ok]) => c.addEventListener('change', () => { if (ok()) f.setError(''); }));
     function collect() { W.nome = nomeIn.value; W.cpf = cpfIn.value; W.cargo = cargoIn.value; W.email = trim(emailIn.value).toLowerCase(); W.senha = String(pwIn.value || ''); W.termos = t1.value; W.lgpd = t2.value; }
     function next() {
       collect();
@@ -401,7 +427,7 @@
       if (!trim(W.cargo)) { cargo.setError('Informe o cargo.'); bad = true; }
       if (!emailValido(W.email)) { email.setError('Informe um e-mail válido.'); bad = true; }
       else if (db.all('users').some((x) => String(x.email).toLowerCase() === W.email)) { email.setError('Este e-mail já tem conta. Entre ou recupere o acesso.'); bad = true; }
-      if (passScore(W.senha) < 2 || W.senha.length < 8) { pw.setError('Mínimo de 8 caracteres, com letras e número.'); bad = true; }
+      if (!senhaOk(W.senha)) { pw.setError(SENHA_MSG()); bad = true; }
       if (!W.termos || !W.lgpd) { ui.toast('Aceites pendentes', { type: 'warn', text: 'Marque os dois aceites para continuar.' }); bad = true; }
       if (bad) return;
       C.router.go('/cadastro/' + (step + 2) + WIZ_Q());
@@ -436,11 +462,15 @@
     let id = 'c-' + slug(W.fantasia); let n = 2;
     while (db.get('orgs', id)) id = 'c-' + slug(W.fantasia) + '-' + (n++);
     const conv = W.convite && db.get('convites', W.convite);
-    const org = db.put('orgs', { id, kind: W.perfil, nome: W.razao, fantasia: W.fantasia, cnpj: digits(W.cnpj), cidade: W.cidade, uf: W.uf, setor: W.segmento, porte: 'Pequeno', status: 'kyc', ativoDesde: null, faturamentoAnual: (W.faturamento || 0) * 12, prazoRecebimentoDias: 45, depositos90d: 0, indicadoPor: conv ? conv.origId : null, bloqueados: [], contaLiquidacao: { banco: 'A informar', agencia: '—', conta: '—', titular: W.razao, tipo: 'Conta de liquidação em nome do cedente' }, cadastroEm: C.clock.now() });
+    const fin = W.perfil === 'financiador'; const tipoV = TIPOS_VEICULO.find((x) => x.value === W.tipoVeiculo);
+    const org = db.put('orgs', Object.assign({ id, kind: W.perfil, nome: W.razao, fantasia: W.fantasia, cnpj: digits(W.cnpj), cidade: W.cidade, uf: W.uf, setor: fin ? (tipoV ? tipoV.label : 'Financiador') : W.segmento, porte: 'Pequeno', status: 'kyc', ativoDesde: null, faturamentoAnual: fin ? 0 : (W.faturamento || 0) * 12, prazoRecebimentoDias: 45, depositos90d: 0, indicadoPor: conv ? conv.origId : null, bloqueados: [], contaLiquidacao: { banco: 'A informar', agencia: '—', conta: '—', titular: W.razao, tipo: fin ? 'Conta de pagamento do financiador' : 'Conta de liquidação em nome do cedente' }, cadastroEm: C.clock.now() },
+      fin ? { fundo: { tipoVeiculo: W.tipoVeiculo, administrador: trim(W.administrador), gestor: trim(W.gestor), regulamento: trim(W.regulamento) } } : {}));
     let uid = 'u-' + slug(W.fantasia) + '-1'; let m = 2;
     while (db.get('users', uid)) uid = 'u-' + slug(W.fantasia) + '-' + (m++);
     db.put('users', { id: uid, nome: W.nome, email: W.email, cargo: W.cargo, orgId: id, perfil: 'admin', demo: false, twofa: true, ultimoAcesso: null, telefone: W.tel || '', cpf: digits(W.cpf) });
-    db.put('kyc', { id: 'kyc-' + id, orgId: id, status: 'em_analise', docs: (W.perfil === 'financiador' ? DOCS_FIN : DOCS_CED).map((t) => ({ tipo: t, arquivo: null, status: 'pendente', agente: null })), criadoEm: C.clock.now(), atualizadoEm: C.clock.now(), agenteResumo: 'Cadastro recebido pelo site. Aguardando documentos.', risco: 'medio' });
+    db.put('kyc', { id: 'kyc-' + id, orgId: id, status: 'em_analise', docs: (fin ? DOCS_FIN : DOCS_CED).map((t) => ({ tipo: t, arquivo: null, status: 'pendente', agente: null })), criadoEm: C.clock.now(), atualizadoEm: C.clock.now(), agenteResumo: fin ? `Cadastro de ${(TIPOS_VEICULO.find((x) => x.value === W.tipoVeiculo) || {}).label || 'financiador'} recebido pelo site. Aguardando documentos do fundo.` : 'Cadastro recebido pelo site. Aguardando documentos.', risco: 'medio' });
+    // aceite inicial do pacote contratual (D14): quem se cadastra aceita as versões em vigor dos módulos obrigatórios da sua empresa
+    if (C.engine.pac) C.engine.pac.escopoDe(org).filter((mm) => mm.adesao !== 'opcional').forEach((mm) => C.engine.pac.aceitar({ orgId: id, userId: uid, moduloId: mm.id, snapshotTela: { tela: 'Cadastro público, etapa de aceites' } }));
     let avisoConvite = null;
     if (conv && conv.status !== 'cadastrado') {
       const outro = db.all('orgs').find((o) => o.id !== id && digits(o.cnpj || '') === digits(W.cnpj) && o.indicadoPor);
@@ -456,7 +486,10 @@
   function renderCadastroOk(ctx) {
     const org = db.get('orgs', ctx.query.org);
     if (!org) { setTimeout(() => C.router.go('/cadastro'), 0); return h('div'); }
-    const steps = [['upload', 'Envie os documentos', 'Contrato social, cartão CNPJ, certidões e comprovante da conta. A lista está no e-mail e na área de cadastro.'], ['clock', 'Análise da Mesa em até 24h úteis', 'Você recebe o resultado por e-mail e acompanha pelo login.'], ['gavel', 'Primeira operação', 'Com o cadastro ativo, importe títulos e publique na Vitrine.']];
+    const fin = org.kind === 'financiador';
+    const steps = fin
+      ? [['upload', 'Envie os documentos do fundo', 'Estatuto ou contrato social, regulamento do fundo (ou registro no órgão regulador), política de risco e crédito, documentos do administrador e do gestor. A lista está no e-mail e na área de cadastro.'], ['clock', 'Análise da Mesa em até 24h úteis', 'A Mesa confere o fundo, o administrador e o gestor. Você recebe o resultado por e-mail e acompanha pelo login.'], ['sliders-horizontal', 'Defina a política de crédito', 'Com o cadastro ativo, configure taxas, limites e a política de crédito para começar a dar lances nos títulos da Vitrine.']]
+      : [['upload', 'Envie os documentos', 'Contrato social, cartão CNPJ, certidões e comprovante da conta. A lista está no e-mail e na área de cadastro.'], ['clock', 'Análise da Mesa em até 24h úteis', 'Você recebe o resultado por e-mail e acompanha pelo login.'], ['gavel', 'Primeira operação', 'Com o cadastro ativo, importe títulos e publique na Vitrine.']];
     return pubShell(
       authHead('Cadastro recebido', 'Boas-vindas à Cedy. Falta pouco para operar.'),
       ui.card({ title: 'O que acontece agora' },

@@ -220,7 +220,7 @@
     const contra = conv.orgIds.filter((x) => x !== u.orgId).map((x) => K.nomeOrg(x));
     const exp = K.expediente();
     const linhas = [
-      ['Conversa com', conv.canal === 'cedy' ? (K.isCedy(u) ? K.nomeOrg(conv.orgIds[0]) : 'Cedy') : conv.canal === 'esclarecimentos' ? (K.isCedy(u) ? 'Financiadores da operação (anônimos)' : u.perfil && C.keyOfUser(u, db.get('orgs', u.orgId)) === 'financiador' ? 'Cedente (identidade protegida até o aceite)' : 'Financiadores da operação (anônimos)') : (contra.join(', ') || 'Sua equipe')],
+      ['Conversa com', conv.canal === 'cedy' ? (K.isCedy(u) ? K.nomeOrg(conv.orgIds[0]) : 'Cedy') : conv.canal === 'esclarecimentos' ? ((op) => { const anon = K.financiadorAnonimo(op); const balcao = !!op && op.canal === 'balcao'; return K.isCedy(u) ? (anon ? 'Financiadores da operação (anônimos)' : 'Financiadores da operação (identificados ao cedente)') : u.perfil && C.keyOfUser(u, db.get('orgs', u.orgId)) === 'financiador' ? (balcao ? 'Cedente (identificado no Balcão)' : 'Cedente (identidade protegida até o aceite)') : (anon ? 'Financiadores da operação (anônimos)' : 'Financiador (identificado)'); })(conv.ancora && conv.ancora.kind === 'operacao' ? db.get('operacoes', conv.ancora.id) : null) : (contra.join(', ') || 'Sua equipe')],
       conv.protocolo ? ['Protocolo', h('span.mono', conv.protocolo)] : null,
       conv.categoria ? ['Assunto', (K.CATEGORIAS[conv.categoria] || {}).label] : null,
       conv.tipo === 'chamado' ? ['Prioridade', h('span', prioBadge(conv.prioridade), conv.prioridadeMotivo ? h('small', ' ' + conv.prioridadeMotivo) : null)] : null,

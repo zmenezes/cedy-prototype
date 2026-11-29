@@ -17,14 +17,14 @@
 
   const ESTADO = {
     em_pedido: ['Pedido aberto', 'blue', 'A recomendação já virou solicitação e aguarda aprovação.'],
-    recomendar: ['Recomendação pronta', 'violet', 'Vira pedido no próximo ciclo semanal.'],
+    recomendar: ['Recomendação pronta', 'blue', 'Vira pedido no próximo ciclo semanal.'],
     aguarda_cadencia: ['Aguarda o limite semanal', 'amber', 'O limite de pedidos novos por semana foi atingido.'],
     recusado_sem_dado_novo: ['Recusado, aguarda dado novo', 'neutral', 'Um pedido igual foi recusado. Só volta com dado novo (amostra 20% maior ou valor diferente).'],
     sem_mudanca: ['Sem mudança', 'green', 'O indicador não pede mudança.'],
     amostra_insuficiente: ['Amostra insuficiente', 'neutral', 'Sem amostra mínima o agente não abre pedido.'],
   };
-  const REC = { pedido: ['Aguardando aprovação', 'blue'], agendada: ['Agendada', 'amber'], aplicada: ['Aplicada', 'green'], rejeitada: ['Rejeitada', 'red'], revertida: ['Revertida', 'neutral'] };
-  const stBadge = (s) => { const m = ESTADO[s] || [s, 'neutral']; return m[1] === 'violet' ? ui.ai(m[0]) : ui.badge(m[0], m[1], { dot: true }); };
+  const REC = { pedido: ['Aguardando aprovação', 'blue'], agendada: ['Agendada', 'amber'], aplicada: ['Aplicada', 'green'], rejeitada: ['Rejeitada', 'red'], revertida: ['Revertida', 'neutral'], expirada: ['Expirada', 'neutral'] };
+  const stBadge = (s) => { const m = ESTADO[s] || [s, 'neutral']; return ui.badge(m[0], m[1], { dot: true }); };
   const recBadge = (r) => { const m = REC[r.status] || [r.status, 'neutral']; return ui.badge(m[0] + (r.status === 'agendada' && r.vigenteEm ? ' · ' + fmt.date(r.vigenteEm) : ''), m[1], { dot: true }); };
   const fv = (a, v) => (v === null || v === undefined ? '—' : CAL.fmtVal(a.param || a, v));
 
@@ -38,7 +38,7 @@
       ui.callout({ tone: 'info', text: (ESTADO[a.estado] || [])[2] }),
       a.evidencia && a.evidencia.length ? ui.card({ title: 'Evidência' }, h('ul.cal-ev', a.evidencia.map((x) => h('li', x)))) : null,
       a.efeito && a.sugerido !== null && a.sugerido !== undefined ? ui.card({ title: 'Efeito esperado' }, h('p', a.efeito), a.economico ? h('p.small.muted', 'Vale a partir da próxima competência, no mínimo 15 dias depois da aprovação. Os afetados recebem um comunicado antes de a regra entrar em vigor. Nunca é retroativa nem muda operação em andamento.') : h('p.small.muted', 'Vale a partir do próximo dia útil.')) : null,
-      ap ? ui.card({ title: 'Solicitação ' + ap.id }, ui.kv([['Situação', { pendente: 'Pendente de aprovação', aprovada: 'Aprovada', rejeitada: 'Rejeitada', expirada: 'Expirada' }[ap.status] || ap.status], ['Aberta por', 'Agente de calibração'], a.economico ? ['Assinaturas', `${ass.length} de 2${ass.length ? ': ' + ass.map((x) => nomeUser(x.userId)).join(', ') : ''}`] : null, ap.motivoDecisao ? ['Decisão', ap.motivoDecisao] : null].filter(Boolean)), ap.status === 'pendente' && podeAgir ? ui.btn('Decidir em Aprovações', { variant: 'secondary', icon: 'stamp', route: '/super/aprovacoes' }) : null) : null);
+      ap ? ui.card({ title: 'Solicitação ' + ap.id }, ui.kv([['Situação', { pendente: 'Pendente de aprovação', aprovada: 'Aprovada', rejeitada: 'Rejeitada', expirada: 'Expirada', cancelada: 'Cancelada' }[ap.status] || ap.status], ['Aberta por', 'Agente de calibração'], a.economico ? ['Assinaturas', `${ass.length} de 2${ass.length ? ': ' + ass.map((x) => nomeUser(x.userId)).join(', ') : ''}`] : null, ap.motivoDecisao ? ['Decisão', ap.motivoDecisao] : null].filter(Boolean)), ap.status === 'pendente' && podeAgir ? ui.btn('Decidir em Aprovações', { variant: 'secondary', icon: 'stamp', route: '/super/aprovacoes' }) : null) : null);
     ui.drawer({ title: a.rotulo, subtitle: CAL.FAMILIAS[a.familia], icon: 'sliders-horizontal', size: 'lg', body: corpo,
       footer: (api) => [rec && ['agendada', 'aplicada'].includes(rec.status) && podeAgir ? ui.btn('Reverter', { variant: 'danger', icon: 'rotate-ccw', onclick: () => reverter(rec, api) }) : null, ui.btn('Fechar', { variant: 'ghost', onclick: () => api.close() })].filter(Boolean) });
   }
@@ -61,9 +61,9 @@
       const rows = ana.filter((a) => !fam.size || fam.has(a.familia));
       const chips = ui.chips({ aria: 'Família', value: [...fam], options: Object.entries(CAL.FAMILIAS).map(([v, l]) => ({ value: v, label: l })), onChange: (v) => { fam = new Set(v); draw(); } });
       C.mount(host,
-        ui.callout({ tone: 'ai', icon: 'sparkles', title: 'O agente mede e recomenda; pessoas decidem', text: 'Cada pedido traz métrica, período, amostra, antes e depois e efeito esperado. Sem amostra mínima ele não abre pedido, mantém no máximo um pedido por parâmetro e só reabre um pedido recusado com dado novo. Parâmetros econômicos exigem dois Superadmins, valem só a partir de uma data futura e avisam os afetados. O agente nunca altera um parâmetro.' }),
+        ui.callout({ tone: 'info', icon: 'sliders-horizontal', title: 'O agente mede e recomenda; pessoas decidem', text: 'Cada pedido traz métrica, período, amostra, antes e depois e efeito esperado. Sem amostra mínima ele não abre pedido, mantém no máximo um pedido por parâmetro e só reabre um pedido recusado com dado novo. Parâmetros econômicos exigem dois Superadmins, valem só a partir de uma data futura e avisam os afetados. O agente nunca altera um parâmetro.' }),
         h('div.cal-kpis',
-          ui.kpi({ icon: 'hourglass', label: 'Pedidos aguardando', display: String(recs.filter((r) => r.status === 'pedido').length), hint: 'na fila de aprovações' }),
+          ui.kpi({ icon: 'hourglass', label: 'Pedidos aguardando', display: String(CAL.pedidosAbertos().length), hint: 'na fila de aprovações' }),
           ui.kpi({ icon: 'calendar', label: 'Agendadas ou aplicadas', display: String(recs.filter((r) => ['agendada', 'aplicada'].includes(r.status)).length), hint: 'mudanças aprovadas' }),
           ui.kpi({ icon: 'check-check', label: 'Aceitação das recomendações', display: dec.length ? fmt.pct((aceitas / dec.length) * 100, 0) : '—', hint: `${aceitas} de ${dec.length} decididas` }),
           ui.kpi({ icon: 'timer', label: 'Pedidos nesta semana', display: `${semana} de ${cfg.maxPedidosSemana}`, hint: cfg.ultimoCicloEm ? 'último ciclo ' + fmt.rel(cfg.ultimoCicloEm) : 'sem ciclo ainda' })),
@@ -108,6 +108,6 @@
 
   /* aba na central da Mesa: só leitura, para o líder */
   const veAba = (x) => !!x && K.isCedy(x) && (x.perfil === 'admin' || x.perfil === 'superadmin');
-  UI.opsTabs.push({ id: 'calibracao', label: 'Calibração', icon: 'sliders-horizontal', ordem: 45, visivel: veAba, contagem: () => db.where('recomendacoes', (r) => r.status === 'pedido').length || undefined,
+  UI.opsTabs.push({ id: 'calibracao', label: 'Calibração', icon: 'sliders-horizontal', ordem: 45, visivel: veAba, contagem: () => CAL.pedidosAbertos().length || undefined,
     render: () => h('div.stack', ui.callout({ tone: 'info', text: 'Relatório do agente de calibração. Quem aprova é o Superadmin; aqui você acompanha o que está sendo recomendado.' }), painel(false)) });
 })();

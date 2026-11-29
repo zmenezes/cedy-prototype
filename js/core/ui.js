@@ -52,15 +52,18 @@
   /* -------------------------------- badges ------------------------------- */
   ui.badge = (text, tone = 'neutral', o = {}) => h('span', { class: ['badge', 'badge-' + tone, o.class, o.solid && 'badge-solid'], title: o.title }, o.dot ? h('i.badge-dot') : null, o.icon ? icon(o.icon, 12) : null, text);
   const ST = {
-    operacao: { rascunho: ['Rascunho', 'neutral'], aberta: ['Em leilão', 'blue'], cessao: ['Assinar cessão', 'amber'], aguardando_pagamento: ['Aguardando pagamento', 'amber'], paga: ['Paga, a vencer', 'teal'], vencida: ['Vencida', 'red'], parcial: ['Liquidação parcial', 'amber'], liquidada: ['Liquidada', 'green'], cancelada: ['Cancelada', 'neutral'], expirada: ['Expirada', 'neutral'], recomprada: ['Recomprada', 'violet'] },
-    titulo: { validando: ['Em validação', 'amber'], disponivel: ['Disponível', 'green'], em_operacao: ['Em operação', 'blue'], cedido: ['Cedido', 'teal'], liquidado: ['Liquidado', 'green'], vencido: ['Vencido', 'red'], recusado: ['Recusado', 'red'], recomprado: ['Recomprado', 'violet'] },
+    operacao: { rascunho: ['Rascunho', 'neutral'], aberta: ['Em leilão', 'blue'], cessao: ['Em assinatura', 'amber'], aguardando_pagamento: ['Aguardando pagamento', 'amber'], paga: ['Paga, a vencer', 'teal'], vencida: ['Vencida', 'red'], parcial: ['Liquidação parcial', 'amber'], liquidada: ['Liquidada', 'green'], cancelada: ['Cancelada', 'neutral'], expirada: ['Expirada', 'neutral'], recomprada: ['Recomprada', 'violet'] },
+    // rótulo da operação em cessão derivado do contrato (E.faltaAssinar): use C.opStatus(op, 'cedente' | 'financiador'). Chave = quem falta assinar.
+    cessaoCedente: { cedente: ['Assinar cessão', 'amber'], ambos: ['Assinar cessão', 'amber'], financiador: ['Aguardando assinatura do financiador', 'amber'], nenhum: ['Cessão assinada', 'green'] },
+    cessaoFinanciador: { financiador: ['Assinar cessão', 'amber'], ambos: ['Assinar cessão', 'amber'], cedente: ['Aguardando assinatura do cedente', 'amber'], nenhum: ['Cessão assinada', 'green'] },
+    titulo: { validando: ['Em validação', 'amber'], pendencia_documento: ['Pendência de documento', 'amber'], disponivel: ['Disponível', 'green'], em_operacao: ['Em operação', 'blue'], cedido: ['Cedido', 'teal'], liquidado: ['Liquidado', 'green'], pago_direto: ['Pago pelo sacado, sem antecipação', 'neutral'], vencido: ['Vencido', 'red'], recusado: ['Recusado', 'red'], recomprado: ['Recomprado', 'violet'] },
     lote: { validando: ['Em validação', 'amber'], aprovado: ['Aprovado', 'green'], recusado: ['Recusado', 'red'] },
     org: { ativo: ['Ativo', 'green'], kyc: ['KYC em análise', 'amber'], pendente: ['Pendências', 'amber'], suspenso: ['Suspenso', 'red'], inativo: ['Inativo', 'neutral'], convidado: ['Convidado', 'neutral'] },
-    contrato: { gerado: ['Aguardando assinaturas', 'amber'], parcial: ['1 de 2 assinaturas', 'amber'], assinado: ['Assinado', 'green'] },
+    contrato: { gerado: ['Aguardando assinaturas', 'amber'], parcial: ['1 de 2 assinaturas', 'amber'], assinado: ['Assinado', 'green'], cancelado: ['Cancelado', 'neutral'] },
     lance: { ativo: ['Líder', 'green'], superado: ['Superado', 'amber'], vencedor: ['Vencedor', 'green'], retirado: ['Retirado', 'neutral'], perdido: ['Perdido', 'neutral'], encerrado: ['Encerrado', 'neutral'] },
-    extrato: { novo: ['Novo', 'blue'], conciliado: ['Conciliado', 'green'], pendente_mesa: ['Na Mesa', 'amber'], recurso_livre: ['Recurso Livre', 'teal'] },
+    extrato: { novo: ['Novo', 'blue'], conciliado: ['Conciliado', 'green'], pendente_mesa: ['Na Mesa', 'amber'], recurso_livre: ['Recurso Livre', 'teal'], debitado: ['Débito', 'neutral'] },
     fatura: { aberta: ['Em aberto', 'amber'], paga: ['Paga', 'green'], vencida: ['Vencida', 'red'], isenta: ['Isenta', 'neutral'] },
-    premio: { apurado: ['Apurado', 'blue'], em_contestacao: ['Em contestação', 'amber'], aprovado: ['Aprovado', 'green'], pago: ['Pago', 'green'], retido: ['Retido (mín. R$ 100)', 'neutral'] },
+    premio: { apurado: ['Apurado', 'blue'], em_contestacao: ['Em contestação', 'amber'], aprovado: ['Aprovado', 'green'], pago: ['Pago', 'green'], retido: ['Retido (mín. R$ 100)', 'neutral'], sem_movimento: ['Sem movimento', 'neutral'] },
     kyc: { em_analise: ['Em análise', 'amber'], pendencia: ['Pendência', 'amber'], aprovado: ['Aprovado', 'green'], reprovado: ['Reprovado', 'red'] },
     proposta: { pendente: ['Aguardando você', 'violet'], aprovada: ['Aprovada', 'green'], rejeitada: ['Rejeitada', 'red'], auto: ['Executada', 'teal'], expirada: ['Expirada', 'neutral'], cancelada: ['Cancelada', 'neutral'] },
     convite: { convidado: ['Convidado', 'neutral'], cadastrado: ['Cadastrado', 'blue'], kyc: ['KYC', 'amber'], ativo: ['Ativo', 'green'], inativo: ['Inativo 90d', 'red'], recusado: ['Recusado', 'red'] },
@@ -68,6 +71,11 @@
   ui.ST = ST;
   ui.status = (kind, st, o = {}) => { const m = (ST[kind] || {})[st] || [st, 'neutral']; return ui.badge(m[0], m[1], Object.assign({ dot: true }, o)); };
   ui.statusLabel = (kind, st) => ((ST[kind] || {})[st] || [st])[0];
+  /** OR-05: "Contestado pelo sacado" é um rótulo derivado (título recusado com aceiteSacado 'contestado'); "Recusado" fica para a recusa da Mesa. */
+  ST.titulo.contestado = ['Contestado pelo sacado', 'red'];
+  /** Estado de exibição do título: contestado (derivado do aceite do sacado) e vencido (derivado da data para título livre, E.statusTitulo). */
+  ui.tituloEstado = (t) => (t && t.status === 'recusado' && t.lastro && t.lastro.aceiteSacado === 'contestado' ? 'contestado' : C.engine.statusTitulo(t));
+  ui.statusTitulo = (t, o) => ui.status('titulo', ui.tituloEstado(t), o);
 
   /* ------------------------------ avatar --------------------------------- */
   ui.avatar = function (name, o = {}) {
@@ -375,20 +383,43 @@
   /** Confirmação própria. Retorna Promise<boolean> */
   ui.confirm = function (o) {
     const tone = o.tone || 'primary';
-    const m = ui.modal({ title: o.title, icon: o.icon || (tone === 'danger' ? 'triangle-alert' : 'circle-question-mark'), tone: tone === 'danger' ? 'red' : 'blue', size: 'sm', alert: true, body: h('div.confirm-body', o.text && h('p', o.text), o.children), footer: (api) => [ui.btn(o.cancelLabel || 'Cancelar', { variant: 'ghost', onclick: () => api.close(false) }), ui.btn(o.confirmLabel || 'Confirmar', { variant: tone === 'danger' ? 'danger' : 'primary', onclick: () => api.close(true) })] });
+    /* o.ciencia (texto): confirmação reforçada, o botão só habilita depois de marcar a ciência */
+    let okBtn = null; const ciencia = o.ciencia ? ui.checkbox({ label: o.ciencia, class: 'confirm-ciencia', onChange: (v) => { if (okBtn) okBtn.disabled = !v; } }) : null;
+    const m = ui.modal({ title: o.title, icon: o.icon || (tone === 'danger' ? 'triangle-alert' : 'circle-question-mark'), tone: tone === 'danger' ? 'red' : 'blue', size: 'sm', alert: true, body: h('div.confirm-body', o.text && h('p', o.text), o.children, ciencia), footer: (api) => [ui.btn(o.cancelLabel || 'Cancelar', { variant: 'ghost', onclick: () => api.close(false) }), (okBtn = ui.btn(o.confirmLabel || 'Confirmar', { variant: tone === 'danger' ? 'danger' : 'primary', disabled: !!o.ciencia, onclick: () => api.close(true) }))] });
     return m.promise.then((v) => !!v);
   };
 
   /* -------------------------------- toast -------------------------------- */
+  /** Barra "Dispensar todos" (aparece com 2+ toasts). Fica sempre por último no host. */
+  function toastBar(host) {
+    let bar = host.querySelector('.toast-all');
+    if (!bar) { bar = h('div.toast-all', ui.btn('Dispensar todos', { variant: 'ghost', size: 'sm', icon: 'x', onclick: () => ui.clearToasts({ keepRecentMs: 0 }) })); bar.hidden = true; host.appendChild(bar); }
+    return bar;
+  }
+  const toastsOf = (host) => [...host.querySelectorAll('.toast:not(.out)')];
+  const syncToastBar = (host) => { const bar = toastBar(host); bar.hidden = toastsOf(host).length < 2; };
   ui.toast = function (title, o = {}) {
     let host = document.getElementById('toast-host'); if (!host) return;
     const type = o.type || 'info'; const ic = { info: 'info', success: 'circle-check', warn: 'triangle-alert', error: 'circle-alert' }[type];
-    const kill = () => { t.classList.add('out'); setTimeout(() => t.remove(), 200); };
-    const t = h('div', { class: ['toast', 'toast-' + type], role: type === 'error' ? 'alert' : 'status' }, h('span.toast-ic', icon(ic, 18)), h('div.toast-body', h('strong', title), o.text && h('span', o.text)), o.link ? ui.btn('Ver', { variant: 'ghost', size: 'sm', onclick: () => { C.router.go(o.link); kill(); } }) : null, ui.iconBtn('x', { label: 'Dispensar', size: 'sm', onclick: kill }), h('i.toast-timer', { style: { animationDuration: (o.ms || 5200) + 'ms' } }));
-    host.appendChild(t); tick(() => t.classList.add('in'));
-    const timer = setTimeout(kill, o.ms || 5200); t.addEventListener('pointerenter', () => { clearTimeout(timer); t.querySelector('.toast-timer').style.animationPlayState = 'paused'; });
-    while (host.children.length > 4) host.firstChild.remove();
+    const dur = o.ms || 5200; let timer = null; let left = dur; let startedAt = 0;
+    const kill = () => { clearTimeout(timer); if (t.classList.contains('out')) return; t.classList.add('out'); setTimeout(() => { t.remove(); syncToastBar(host); }, 200); syncToastBar(host); };
+    const arm = () => { clearTimeout(timer); startedAt = Date.now(); timer = setTimeout(kill, left); const bar = t.querySelector('.toast-timer'); if (bar) bar.style.animationPlayState = 'running'; };
+    const hold = () => { if (!timer) return; clearTimeout(timer); timer = null; left = Math.max(1500, left - (Date.now() - startedAt)); const bar = t.querySelector('.toast-timer'); if (bar) bar.style.animationPlayState = 'paused'; };
+    const t = h('div', { class: ['toast', 'toast-' + type], role: type === 'error' ? 'alert' : 'status', 'data-born': String(Date.now()) }, h('span.toast-ic', icon(ic, 18)), h('div.toast-body', h('strong', title), o.text && h('span', o.text)), o.link ? ui.btn('Ver', { variant: 'ghost', size: 'sm', onclick: () => { C.router.go(o.link); kill(); } }) : null, ui.iconBtn('x', { label: 'Dispensar', size: 'sm', onclick: kill }), h('i.toast-timer', { style: { animationDuration: dur + 'ms' } }));
+    host.insertBefore(t, toastBar(host)); tick(() => t.classList.add('in'));
+    arm();
+    t.addEventListener('pointerenter', hold); t.addEventListener('pointerleave', arm);
+    t.addEventListener('focusin', hold); t.addEventListener('focusout', (e) => { if (!t.contains(e.relatedTarget)) arm(); });
+    let all = toastsOf(host); while (all.length > 4) { all.shift().remove(); }
+    syncToastBar(host);
     return { close: kill };
+  };
+  /** Limpa a pilha de toasts. Na troca de rota, mantém os criados há menos de keepRecentMs (feedback da ação que causou a navegação). */
+  ui.clearToasts = function (o = {}) {
+    const host = document.getElementById('toast-host'); if (!host) return;
+    const keep = o.keepRecentMs == null ? 1000 : o.keepRecentMs; const now = Date.now();
+    toastsOf(host).forEach((t) => { if (now - Number(t.dataset.born || 0) >= keep) { t.classList.add('out'); setTimeout(() => t.remove(), 200); } });
+    setTimeout(() => syncToastBar(host), 210);
   };
 
   /* ------------------------------ tooltip -------------------------------- */

@@ -105,9 +105,9 @@
     function drawComp() {
       const c = encontra(); if (!c || !aberta() || compMontado === c.id) return; compMontado = c.id; C.mount(compBox, UI.composer(c, me(), {}));
     }
-    const lista = ui.live(['mensagens', 'conversas', 'operacoes'], () => {
+    const lista = ui.live(['mensagens', 'conversas', 'operacoes', 'parametros'], () => {
       const c = encontra(); const o = db.get('operacoes', opId);
-      if (!c || !K.acesso(c, me())) return h('div.cm3-vazio', icon('messages-square', 20), h('strong', 'Nenhuma pergunta ainda'), h('small', key === 'financiador' ? 'Faça uma pergunta de modelo fechado. A resposta fica visível aos financiadores com acesso a esta operação, e você aparece como anônimo.' : 'Quando um financiador perguntar, a pergunta e a sua resposta aparecem aqui, sem identificar quem perguntou.'));
+      if (!c || !K.acesso(c, me())) { const anon = K.financiadorAnonimo(o || op); return h('div.cm3-vazio', icon('messages-square', 20), h('strong', 'Nenhuma pergunta ainda'), h('small', key === 'financiador' ? `Faça uma pergunta de modelo fechado. A resposta fica visível aos financiadores com acesso a esta operação${anon ? ', e você aparece como anônimo.' : ', e o cedente vê a sua empresa identificada.'}` : `Quando um financiador perguntar, a pergunta e a sua resposta aparecem aqui${anon ? ', sem identificar quem perguntou.' : ', com o financiador identificado.'}`)); }
       setTimeout(drawComp, 0);
       const nodes = UI.listaMensagens(c, me());
       return h('div.cm3-qa', nodes.length ? nodes : h('small.muted', 'Sem mensagens.'), o && o.status !== 'aberta' ? h('small.muted', 'O leilão terminou. A partir do aceite, a conversa segue em "Conversar", entre cedente e financiador vencedor.') : null);
@@ -117,7 +117,7 @@
       if (!r.ok) return toastErr(r); drawComp();
     } }) : null;
     const pausado = K.cfg().blocos && K.cfg().blocos.pares === false;
-    return ui.card({ title: 'Esclarecimentos', subtitle: 'Perguntas e respostas públicas aos financiadores com acesso a esta operação. Quem pergunta fica anônimo.', class: 'cm3-qa-card' },
+    return ui.card({ title: 'Esclarecimentos', subtitle: ui.live(['operacoes', 'parametros'], () => `Perguntas e respostas públicas aos financiadores com acesso a esta operação. ${K.financiadorAnonimo(db.get('operacoes', opId) || op) ? 'Quem pergunta fica anônimo.' : 'O cedente vê o financiador identificado.'}`, { tag: 'span' }), class: 'cm3-qa-card' },
       pausado ? ui.callout({ tone: 'warn', icon: 'octagon-pause', title: 'Canal pausado pela Cedy', text: 'Perguntas e respostas entre empresas estão suspensas por enquanto. As operações seguem normalmente.' }) : null,
       lista, pergunta ? h('div.row', pergunta) : null, compBox);
   };
@@ -225,7 +225,7 @@
       return h('div.stack', ui.callout({ tone: 'info', icon: 'eye', title: 'Quem leu o quê e por quê', text: 'Toda leitura de conversa entre clientes, fora da fila própria, exige motivo e fica aqui e na trilha como R3. Os participantes veem o aviso na própria conversa.' }),
         ui.table({ rows, rowKey: (a) => a.id, pageSize: 12, empty: ui.empty({ icon: 'eye', title: 'Nenhum acesso registrado', text: 'As leituras com motivo aparecem aqui.' }),
           columns: [
-            { key: 'ts', label: 'Quando', render: (a) => h('div.cell-main', h('span.nowrap', fmt.datetime(a.ts)), h('small', fmt.rel(a.ts))) },
+            { key: 'ts', label: 'Quando', render: (a) => h('div.cell-main', h('span.nowrap', fmt.datetime(a.ts)), h('small', fmt.relSimples(a.ts))) },
             { key: 'u', label: 'Quem leu', mobile: 'primary', render: (a) => (a.userId === 'sistema' ? h('strong', 'Sistema') : h('div.cell-main', h('strong', userName(a.userId)), h('small', a.papel))) },
             { key: 'c', label: 'Conversa', render: (a) => { const c = db.get('conversas', a.convId); return h('div.cell-main', h('span', c ? c.titulo : a.convId), h('small', c ? c.orgIds.map(K.nomeOrg).join(' e ') : '')); } },
             { key: 'm', label: 'Motivo', mobile: 'secondary', render: (a) => h('small', a.motivo) },

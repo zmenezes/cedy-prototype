@@ -1,0 +1,49 @@
+/* Cedy, estilos das telas d12 (checagem, rating, Mesa). Prefixo de classe: d12-. */
+.d12-rating { position: relative; display: inline-flex; align-items: center; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; font: inherit; color: inherit; border-radius: var(--r-pill); }
+.d12-rating::after { content: ''; position: absolute; inset: -9px -5px; }
+.d12-rating:focus-visible { outline: 2px solid var(--focus, var(--blue)); outline-offset: 2px; }
+.d12-rating .badge { cursor: pointer; }
+.d12-rating-exp .badge { text-decoration: line-through; text-decoration-thickness: 1px; }
+
+/* lista de etapas da checagem */
+.d12-etapas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.d12-et { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.d12-et:first-child { border-top: 0; padding-top: 0; }
+.d12-et-ic { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2, var(--line)); color: var(--ink-2); }
+.d12-et-ic.ok { background: var(--green-tint); color: var(--green-ink); }
+.d12-et-ic.aviso { background: var(--amber-tint); color: var(--amber-ink); }
+.d12-et-ic.erro { background: var(--red-tint); color: var(--red-ink); }
+.d12-et-ic.pendente { background: var(--blue-tint); color: var(--blue-ink); }
+.d12-et-ic.nao_aplicavel { background: var(--surface-2, var(--line)); color: var(--ink-3); }
+.d12-et-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.d12-et-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.d12-et-head strong { margin-right: 2px; }
+.d12-et-resp { color: var(--ink-3); font-size: var(--fs-sm); }
+.d12-et-msg { font-size: var(--fs-sm); color: var(--ink-2); overflow-wrap: anywhere; }
+.d12-tag-real, .d12-tag-sim { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-pill); font-size: 11px; font-weight: 700; border: 1px solid var(--line); }
+.d12-tag-real { background: var(--green-tint); color: var(--green-ink); border-color: transparent; }
+.d12-tag-sim { background: var(--amber-tint); color: var(--amber-ink); border-color: transparent; }
+.d12-fica { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s-2); }
+.d12-fica li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: var(--s-2); font-size: var(--fs-sm); }
+.d12-fica li svg { margin-top: 2px; color: var(--amber-ink); }
+.d12-fica small { display: block; color: var(--ink-3); }
+
+/* rating: drawer e tabelas */
+.d12-nota-grande { display: flex; align-items: center; gap: var(--s-3); }
+.d12-nota-letra { width: 56px; height: 56px; border-radius: var(--r-lg, 14px); display: inline-flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 750; }
+.d12-nota-letra.A { background: var(--green-tint); color: var(--green-ink); }
+.d12-nota-letra.B { background: var(--teal-tint); color: var(--teal-ink); }
+.d12-nota-letra.C { background: var(--amber-tint); color: var(--amber-ink); }
+.d12-nota-letra.D { background: var(--red-tint); color: var(--red-ink); }
+.d12-nota-letra.x { background: var(--surface-2, var(--line)); color: var(--ink-3); }
+.d12-bar { position: relative; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; min-width: 70px; }
+.d12-bar > span { position: absolute; inset: 0 auto 0 0; background: var(--blue); border-radius: 3px; }
+.d12-sel-nota { min-width: 120px; }
+.d12-grid-adp { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3); }
+.d12-prog { display: flex; flex-direction: column; gap: var(--s-2); }
+.d12-prog-l { display: flex; flex-wrap: wrap; gap: 6px; }
+.d12-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); }
+.d12-faixa { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.d12-mesa-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+@media (max-width: 1100px) { .d12-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .d12-kpis, .d12-mesa-grid { grid-template-columns: minmax(0, 1fr); } .d12-grid-adp { grid-template-columns: minmax(0, 1fr); } }

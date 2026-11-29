@@ -1,0 +1,18 @@
+/* Contratos e termos e tela única de parâmetros (D14). Prefixo d14-. */
+.d14-termos { margin: 0; line-height: 1.6; }
+.d14-termos .link { font-weight: 600; }
+.d14-resumo { margin: 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); }
+.d14-clausula p { margin: 2px 0 0; color: var(--ink-2); }
+.d14-hist { margin: 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--ink-2); }
+.d14-objeto { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.d14-lista { display: flex; flex-direction: column; gap: var(--s-2); }
+.d14-lista-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.d14-lista-cell { flex: 1 1 160px; min-width: 0; }
+.d14-lista-id { display: block; padding: var(--s-2) 0; }
+.d14-niveis { display: inline-flex; gap: 4px; }
+.d14-nv { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 4px; border-radius: 6px; font-size: 10px; font-weight: 700; background: var(--surface-3); color: var(--ink-3); border: 1px solid var(--line); }
+.d14-nv-plataforma { background: var(--navy); color: var(--on-navy); border-color: var(--navy); }
+.d14-nv-programa { background: var(--blue-tint); color: var(--blue-ink); border-color: var(--blue-tint); }
+.d14-nv-org { background: var(--teal-tint); color: var(--teal-ink); border-color: var(--teal-tint); }
+.d14-nv-operacao { background: var(--amber-tint); color: var(--amber-ink); border-color: var(--amber-tint); }
+@media (max-width: 640px) { .d14-objeto { grid-template-columns: minmax(0, 1fr); } }

@@ -30,10 +30,37 @@
   function subOrgs(sid) { return db.where('orgs', (o) => o.subparceiroId === sid); }
   function subConvites(sid) { return db.where('convites', (c) => c.origId === ORG && c.subId === sid); }
   function subName(sid) { const s = sid && db.get('subparceiros', sid); return s ? s.nome : 'Direto Lumen'; }
-  function repasseStatus(p) {
-    if (!p.parteSub || p.parteSub <= 0) return 'nao_aplica';
-    if (p.repasseSub && p.repasseSub.status === 'repassado') return 'repassado';
-    return 'pendente';
+  /** pendente virou: nao_aplica | repassado | devido (a Cedy já pagou) | aguardando (a Cedy ainda não pagou) | em_contestacao. Fonte única: E.repasseSubStatus. */
+  function repasseStatus(p) { return E.repasseSubStatus(p); }
+  function repasseBadge(p) { const st = repasseStatus(p); const m = E.REPASSE_SUB[st]; return m ? ui.badge(m[0], m[1], { dot: true }) : h('span.muted', '—'); }
+  /** Marca a competência como repassada ao subparceiro (data e comprovante opcionais); só vale para repasse devido. */
+  function marcarRepassado(p) {
+    if (!C.can('operar')) { ui.toast('Sem permissão', { type: 'warn', text: C.cannotMsg('operar') }); return; }
+    if (repasseStatus(p) !== 'devido') { ui.toast('Ainda não é devido', { type: 'info', text: 'O repasse só fica devido depois que a Cedy paga a premiação da competência.' }); return; }
+    const nome = subName(p.subId);
+    let dt = now(); let comprovante = null;
+    const dateC = ui.date({ value: dt, aria: 'Data do repasse', onChange: (v) => { dt = v || now(); } });
+    const dz = ui.dropzone({ label: 'Anexar comprovante (opcional)', hint: 'Fica registrado na trilha.', onFiles: (f) => { comprovante = f[0] ? f[0].name : null; ui.toast('Anexo recebido', { type: 'success', text: comprovante }); } });
+    ui.modal({
+      title: 'Marcar como repassado', subtitle: fmt.monthLong(p.competencia) + ' · ' + fmt.brl(p.parteSub) + ' · ' + nome, icon: 'hand-coins',
+      body: h('div.stack.tight', ui.field({ label: 'Data do repasse', required: true }, dateC), dz),
+      footer: (api) => [ui.btn('Cancelar', { variant: 'ghost', onclick: () => api.close(false) }), ui.btn('Confirmar repasse', {
+        variant: 'primary', onclick: () => {
+          db.patch('premiacoes', p.id, { repasseSub: { status: 'repassado', em: dt, por: session.user().id, comprovante } });
+          ledger.append({ actor: E.actors.user(session.user().id), acao: 'subparceiro.repasse_marcado', entidade: { kind: 'premiacao', id: p.id }, resumo: 'Repasse de ' + fmt.brl(p.parteSub) + ' (' + fmt.monthLong(p.competencia) + ') marcado como repassado a ' + nome, classe: 'R2', detalhe: { comprovante } });
+          ui.toast('Repasse marcado', { type: 'success', text: 'Competência ' + fmt.monthLong(p.competencia) + ' registrada como repassada.' });
+          api.close(true);
+        },
+      })],
+    });
+  }
+  /** Atalho visível na lista e na ficha: uma competência devida abre direto o "Marcar repassado"; várias levam à aba Comissão, onde cada uma tem o botão. */
+  function atalhoRepasse(ctx, s) {
+    const devidos = myPremiacoes().filter((p) => p.subId === s.id && repasseStatus(p) === 'devido').sort((a, b) => (a.competencia < b.competencia ? -1 : 1));
+    if (!devidos.length) { ui.toast('Nada devido', { type: 'info', text: 'Este subparceiro não tem repasse devido: a Cedy ainda não pagou nenhuma competência dele.' }); return; }
+    if (devidos.length === 1) { marcarRepassado(devidos[0]); return; }
+    ui.toast('Mais de uma competência devida', { type: 'info', text: 'Marque uma a uma na aba Comissão.' });
+    ctx.go('/originador/subparceiros/' + s.id + '?aba=comissao');
   }
   function downloadCSV(name, head, rows) {
     const esc = (v) => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
@@ -141,7 +168,7 @@
       const gerada = est.tot;
       const parteSub = est.sub;
       const liquido = C.round2(est.tot - est.sub);
-      const pend = myPremiacoes().filter((p) => repasseStatus(p) === 'pendente').length;
+      const pend = myPremiacoes().filter((p) => repasseStatus(p) === 'devido').length;
       return { subs, ativos, gerada, parteSub, liquido, pend, indVia, comp: compOf(now()) };
     }
     function rows() {
@@ -151,8 +178,9 @@
         const v30 = C.round2(C.sum(orgs, (o) => vol30(o.id)));
         const ts30v = C.round2(C.sum(orgs, (o) => ts30(o.id)));
         const parteMes = C.premiacaoEstMes(orgs).sub;
-        const pend = myPremiacoes().filter((p) => p.subId === s.id && repasseStatus(p) === 'pendente');
-        return { s, orgs, ativos, v30, ts30v, parteMes, pend: pend.length, pendTotal: C.round2(C.sum(pend, (p) => p.parteSub || 0)) };
+        const mine = myPremiacoes().filter((p) => p.subId === s.id);
+        const pend = mine.filter((p) => repasseStatus(p) === 'devido'); const emContest = mine.filter((p) => repasseStatus(p) === 'em_contestacao');
+        return { s, orgs, ativos, v30, ts30v, parteMes, pend: pend.length, pendTotal: C.round2(C.sum(pend, (p) => p.parteSub || 0)), contest: emContest.length, contestTotal: C.round2(C.sum(emContest, (p) => p.parteSub || 0)) };
       });
       if (stf !== 'todos') list = list.filter((r) => r.s.status === stf);
       if (q) list = list.filter((r) => (r.s.nome + ' ' + (r.s.regiao || '') + ' ' + (r.s.email || '')).toLowerCase().includes(q));
@@ -172,14 +200,17 @@
         columns: [
           { key: 'nome', label: 'Subparceiro', width: '26%', mobile: 'primary', sort: (a, b) => a.s.nome.localeCompare(b.s.nome), render: (r) => h('div.cell-row', ui.avatar(r.s.nome, { size: 'sm', square: true }), h('div.cell-main', h('strong', r.s.nome), h('small', h('span.badge.badge-neutral', r.s.tipo), ' · ' + (r.s.regiao || 'Sem região')))) },
           { key: 'status', label: 'Status', render: (r) => { const m = { ativo: ['Ativo', 'green'], convidado: ['Convidado', 'neutral'], suspenso: ['Suspenso', 'amber'], encerrado: ['Encerrado', 'neutral'] }[r.s.status] || [r.s.status, 'neutral']; return ui.badge(m[0], m[1], { dot: true }); } },
+          {
+            key: 'repasse', label: 'Repasse devido', align: 'right', render: (r) => h('div.cell-main', { style: 'align-items:flex-end' },
+              r.pend ? h('span.num.nowrap', { style: 'font-weight:650;color:var(--amber-ink)' }, fmt.brl(r.pendTotal) + ' (' + r.pend + ')') : h('span.muted', '—'),
+              r.contest ? h('small.muted.nowrap', fmt.brl(r.contestTotal) + ' em contestação') : null,
+              r.pend ? ui.btn('Marcar repassado', { size: 'sm', onclick: (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); atalhoRepasse(ctx, r.s); } }) : null),
+          },
           { key: 'ind', label: 'Indicados ativos', align: 'right', mobile: 'hide', render: (r) => h('span.num', r.ativos.length + '/' + r.orgs.length) },
           { key: 'vol', label: 'Volume 30d', align: 'right', mobile: 'hide', sort: (a, b) => a.v30 - b.v30, render: (r) => h('span.num.nowrap', { style: 'font-weight:650' }, fmt.brlCompact(r.v30)) },
           { key: 'ts', label: 'TS gerada 30d', align: 'right', mobile: 'hide', render: (r) => h('span.num.nowrap', fmt.brlCompact(r.ts30v)) },
           { key: 'split', label: 'Split', align: 'right', sort: (a, b) => a.s.splitPct - b.s.splitPct, render: (r) => h('strong.num.nowrap', r.s.splitPct + '%') },
           { key: 'parte', label: 'Parte do sub no mês', align: 'right', render: (r) => h('span.num.nowrap', fmt.brl(r.parteMes)) },
-          {
-            key: 'repasse', label: 'Repasse pendente', align: 'right', render: (r) => r.pend ? h('span.num.nowrap', { style: 'font-weight:650;color:var(--amber-ink)' }, fmt.brl(r.pendTotal) + ' (' + r.pend + ')') : h('span.muted', '—'),
-          },
           {
             key: 'atividade', label: 'Última atividade', align: 'right', sort: (a, b) => (a.s.ultimaAtividade || 0) - (b.s.ultimaAtividade || 0), render: (r) => {
               if (!r.s.ultimaAtividade) return h('span.muted', '—');
@@ -192,6 +223,7 @@
           {
             key: 'acoes', label: '', align: 'right', render: (r) => ui.moreMenu([
               { label: 'Ver', icon: 'eye', onclick: () => ctx.go('/originador/subparceiros/' + r.s.id) },
+              r.pend ? { label: 'Marcar repassado', icon: 'hand-coins', onclick: () => atalhoRepasse(ctx, r.s) } : null,
               { label: 'Editar split', icon: 'percent', onclick: () => ctx.go('/originador/subparceiros/' + r.s.id + '?aba=condicoes') },
               r.s.status === 'convidado' ? { label: 'Reenviar convite', icon: 'send', onclick: () => resendSub(r.s) } : null,
               r.s.status === 'convidado' ? { label: 'Simular aceite (demonstração)', icon: 'check', onclick: () => simulateAccept(r.s) } : null,
@@ -225,7 +257,7 @@
           ui.kpi({ label: 'Subparceiros ativos', value: s.ativos.length, icon: 'network', tone: 'green', hint: s.subs.length + ' no total' }),
           ui.kpi({ label: 'Indicados via subparceiros', value: s.indVia.length, icon: 'users', tone: 'blue' }),
           ui.kpi({ label: 'Premiação estimada da rede no mês', value: Math.round(s.gerada), fmt: 'brl', icon: 'award', tone: 'amber', hint: 'Subparceiros, até a apuração' }),
-          ui.kpi({ label: 'Repasses pendentes', value: s.pend, icon: 'hand-coins', tone: 'amber', hint: 'Competências a repassar' }));
+          ui.kpi({ label: 'Repasses devidos', value: s.pend, icon: 'hand-coins', tone: 'amber', hint: 'A Cedy já pagou: a Lumen repassa' }));
       }),
       ui.live(['subparceiros', 'premiacoes', 'orgs', 'operacoes'], () => {
         const s = stats();
@@ -281,16 +313,19 @@
     }
     const aba = ctx.query.aba || 'visao';
     const tabs = ui.tabs({ value: aba, onChange: (v) => ctx.go('/originador/subparceiros/' + s.id + (v === 'visao' ? '' : '?aba=' + v)), items: [{ id: 'visao', label: 'Visão geral', icon: 'house' }, { id: 'indicados', label: 'Indicados', icon: 'users' }, { id: 'comissao', label: 'Comissão', icon: 'hand-coins' }, { id: 'condicoes', label: 'Condições', icon: 'file-text' }, { id: 'acesso', label: 'Acesso', icon: 'key-round' }, { id: 'atividade', label: 'Atividade', icon: 'history' }] });
-    function headerActions() {
+    function headerActions(s) {
       const out = [];
       if (s.status === 'convidado') out.push(ui.btn('Simular aceite (demonstração)', { variant: 'secondary', icon: 'check', onclick: () => simulateAccept(s) }));
       if (s.status === 'ativo') out.push(ui.btn('Suspender', { variant: 'secondary', icon: 'pause', onclick: () => { db.patch('subparceiros', s.id, { status: 'suspenso', ultimaAtividade: now() }); ledger.append({ actor: E.actors.user(session.user().id), acao: 'subparceiro.suspenso', entidade: { kind: 'subparceiro', id: s.id }, resumo: s.nome + ' suspenso', classe: 'R2' }); } }));
       if (s.status === 'suspenso') out.push(ui.btn('Reativar', { variant: 'primary', icon: 'play', onclick: () => { db.patch('subparceiros', s.id, { status: 'ativo', ultimaAtividade: now() }); ledger.append({ actor: E.actors.user(session.user().id), acao: 'subparceiro.reativado', entidade: { kind: 'subparceiro', id: s.id }, resumo: s.nome + ' reativado', classe: 'R2' }); } }));
+      if (myPremiacoes().some((p) => p.subId === s.id && repasseStatus(p) === 'devido')) out.push(ui.btn('Marcar repassado', { variant: 'primary', icon: 'hand-coins', onclick: () => atalhoRepasse(ctx, s) }));
       if (s.status !== 'encerrado') out.push(ui.btn('Encerrar', { variant: 'danger', icon: 'x', onclick: () => encerrarSub(ctx, s) }));
       return out;
     }
+    /* split vigente e o novo para competências futuras: lido do registro atual (o cabeçalho acompanha o "Salvar novo split") */
+    const subtitulo = (cur) => { const ult = (cur.historicoSplit || []).slice(-1)[0]; const recente = ult && ult.para === cur.splitPct && fmt.month(ult.ts) === fmt.month(now()); return cur.tipo + ' · split ' + cur.splitPct + '%' + (recente ? ' (era ' + ult.de + '% até ' + fmt.date(ult.ts) + '; o novo vale para as competências futuras)' : '') + ' · ' + cur.email; };
     return h('div.stack',
-      ui.pageHeader({ eyebrow: 'Subparceiro · ' + s.regiao, back: '/originador/subparceiros', title: s.nome, subtitle: s.tipo + ' · split ' + s.splitPct + '% · ' + s.email, actions: headerActions() }),
+      ui.live(['subparceiros', 'premiacoes'], () => { const cur = db.get('subparceiros', s.id) || s; return ui.pageHeader({ eyebrow: 'Subparceiro · ' + cur.regiao, back: '/originador/subparceiros', title: cur.nome, subtitle: subtitulo(cur), actions: headerActions(cur) }); }),
       tabs,
       ui.live(['subparceiros', 'premiacoes', 'orgs', 'operacoes', 'convites', 'ledger', 'users'], () => {
         const cur = db.get('subparceiros', s.id);
@@ -318,7 +353,9 @@
     const orgs = subOrgs(s.id);
     const v30 = C.round2(C.sum(orgs, (o) => vol30(o.id)));
     const parteMes = C.premiacaoEstMes(orgs).sub;
-    const pend = myPremiacoes().filter((p) => p.subId === s.id && repasseStatus(p) === 'pendente');
+    const pend = myPremiacoes().filter((p) => p.subId === s.id && repasseStatus(p) === 'devido');
+    const aguardV = myPremiacoes().filter((p) => p.subId === s.id && repasseStatus(p) === 'aguardando').length;
+    const contestV = myPremiacoes().filter((p) => p.subId === s.id && repasseStatus(p) === 'em_contestacao').length;
     const f = orgFunnel(orgs);
     const cats = []; { const t = cal.sp(now()); for (let i = 5; i >= 0; i--) { let m = t.m - i, y = t.y; while (m < 1) { m += 12; y--; } cats.push(y + '-' + String(m).padStart(2, '0')); } }
     const per = cats.map((c) => ({ c, v: C.round2(C.sum(myPremiacoes().filter((p) => p.competencia === c && p.subId === s.id), (p) => p.total)) }));
@@ -328,13 +365,13 @@
         ui.kpi({ label: 'Indicados', value: orgs.length, icon: 'users' }),
         ui.kpi({ label: 'Volume 30d', value: Math.round(v30), fmt: 'brl', icon: 'trending-up' }),
         ui.kpi({ label: 'Comissão estimada do sub no mês', value: Math.round(parteMes), fmt: 'brl', icon: 'hand-coins', tone: 'amber', hint: 'Split ' + s.splitPct + '%, até a apuração' }),
-        ui.kpi({ label: 'Repasses pendentes', value: pend.length, icon: 'flag', tone: pend.length ? 'amber' : 'green' })),
+        ui.kpi({ label: 'Repasses devidos', value: pend.length, icon: 'flag', tone: pend.length ? 'amber' : 'green', hint: pend.length ? 'A Cedy já pagou' : aguardV || contestV ? `${aguardV ? aguardV + ' aguardam a Cedy' : ''}${aguardV && contestV ? ' · ' : ''}${contestV ? contestV + ' em contestação' : ''}` : 'Tudo repassado' })),
       h('div.grid.g-main-side',
         h('div.stack',
           ui.card({ title: 'Comissão por mês', subtitle: 'Total apurado com este subparceiro, em reais.' }, ui.chart.bars({ categories: cats.map((c) => { const [yy, mm] = c.split('-').map(Number); return fmt.month(cal.spTs(yy, mm, 15, 12, 0)); }), series: [{ name: 'Comissão', tone: 'amber', data: per.map((p) => p.v) }], format: (v) => (v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : String(v)), tipFormat: (v) => fmt.brl(v) })),
           ui.card({ title: 'Funil dos indicados dele', subtitle: 'Do cadastro à atividade.' }, h('div.grid.g4.keep2', ui.kpi({ label: 'Ativos', value: f.ativo, icon: 'circle-check', tone: 'green' }), ui.kpi({ label: 'Cadastrados', value: f.cadastrado, icon: 'users' }), ui.kpi({ label: 'KYC', value: f.kyc, icon: 'scan-line' }), ui.kpi({ label: 'Inativos', value: f.inativo, icon: 'timer', tone: 'red' })))),
         h('div.stack',
-          ui.card({ title: 'Alertas', subtitle: 'Inatividade e pendências.' }, inat.length || pend.length ? h('div.list', inat.slice(0, 4).map((o) => h('div.list-item', h('span.tl-dot', { style: 'background:var(--amber-tint);color:var(--amber-ink)' }, icon('timer', 14)), h('div.grow', h('strong', o.fantasia || o.nome), h('div.small.muted', 'Sem operação paga há ' + daysAgo(paidOps(o.id).slice(-1)[0].pagoEm) + ' dias.')))), pend.length ? h('div.list-item', h('span.tl-dot', { style: 'background:var(--blue-tint);color:var(--blue-ink)' }, icon('hand-coins', 14)), h('div.grow', h('strong', 'Repasse pendente'), h('div.small.muted', pend.length + ' competências aguardando marcação.')), ui.btn('Ver comissão', { size: 'sm', onclick: () => ctx.go('/originador/subparceiros/' + s.id + '?aba=comissao') })) : null) : ui.empty({ icon: 'circle-check', title: 'Tudo em dia', text: 'Sem alertas para este subparceiro.' })),
+          ui.card({ title: 'Alertas', subtitle: 'Inatividade e pendências.' }, inat.length || pend.length ? h('div.list', inat.slice(0, 4).map((o) => h('div.list-item', h('span.tl-dot', { style: 'background:var(--amber-tint);color:var(--amber-ink)' }, icon('timer', 14)), h('div.grow', h('strong', o.fantasia || o.nome), h('div.small.muted', 'Sem operação paga há ' + daysAgo(paidOps(o.id).slice(-1)[0].pagoEm) + ' dias.')))), pend.length ? h('div.list-item', h('span.tl-dot', { style: 'background:var(--blue-tint);color:var(--blue-ink)' }, icon('hand-coins', 14)), h('div.grow', h('strong', 'Repasse devido'), h('div.small.muted', fmt.plural(pend.length, 'competência já paga pela Cedy aguarda', 'competências já pagas pela Cedy aguardam') + ' a marcação do repasse.')), ui.btn('Marcar repassado', { size: 'sm', variant: 'primary', onclick: () => atalhoRepasse(ctx, s) })) : null) : ui.empty({ icon: 'circle-check', title: 'Tudo em dia', text: 'Sem alertas para este subparceiro.' })),
           ui.kv([['Status', s.status], ['Split atual', s.splitPct + '%'], ['Desde', fmt.date(s.desde)], ['Última atividade', s.ultimaAtividade ? fmt.rel(s.ultimaAtividade) : '—'], ['Conta de repasse', s.contaRepasse ? (s.contaRepasse.banco + ' ' + (s.contaRepasse.conta || '')) : 'Não informada']]))));
   }
   function tabIndicados(ctx, s) {
@@ -388,44 +425,29 @@
   }
   function tabComissao(ctx, s) {
     const rows = myPremiacoes().filter((p) => p.subId === s.id).sort((a, b) => a.competencia < b.competencia ? 1 : -1);
-    const totSub = C.round2(C.sum(rows, (p) => p.parteSub || 0));
-    const pend = rows.filter((p) => repasseStatus(p) === 'pendente');
-    function markPaid(p) {
-      if (!C.can('operar')) { ui.toast('Sem permissão', { type: 'warn', text: C.cannotMsg('operar') }); return; }
-      let dt = now(); let comprovante = null;
-      const dateC = ui.date({ value: dt, aria: 'Data do repasse', onChange: (v) => { dt = v || now(); } });
-      const dz = ui.dropzone({ label: 'Anexar comprovante (opcional)', hint: 'Fica registrado na trilha.', onFiles: (f) => { comprovante = f[0] ? f[0].name : null; ui.toast('Anexo recebido', { type: 'success', text: comprovante }); } });
-      const m = ui.modal({
-        title: 'Marcar como repassado', subtitle: fmt.monthLong(p.competencia) + ' · ' + fmt.brl(p.parteSub), icon: 'hand-coins',
-        body: h('div.stack.tight', ui.field({ label: 'Data do repasse', required: true }, dateC), dz),
-        footer: (api) => [ui.btn('Cancelar', { variant: 'ghost', onclick: () => api.close(false) }), ui.btn('Confirmar repasse', {
-          variant: 'primary', onclick: () => {
-            db.patch('premiacoes', p.id, { repasseSub: { status: 'repassado', em: dt, por: session.user().id, comprovante } });
-            ledger.append({ actor: E.actors.user(session.user().id), acao: 'subparceiro.repasse_marcado', entidade: { kind: 'premiacao', id: p.id }, resumo: 'Repasse de ' + fmt.brl(p.parteSub) + ' (' + fmt.monthLong(p.competencia) + ') marcado como repassado a ' + s.nome, classe: 'R2', detalhe: { comprovante } });
-            ui.toast('Repasse marcado', { type: 'success', text: 'Competência ' + fmt.monthLong(p.competencia) + ' registrada como repassada.' });
-            api.close(true);
-          },
-        })],
-      });
-    }
+    const totSub = C.round2(C.sum(rows.filter((p) => repasseStatus(p) !== 'em_contestacao'), (p) => p.parteSub || 0));
+    const totContest = C.round2(C.sum(rows.filter((p) => repasseStatus(p) === 'em_contestacao'), (p) => p.parteSub || 0));
+    const pend = rows.filter((p) => repasseStatus(p) === 'devido');
+    const markPaid = marcarRepassado;
     function demonstrativo(p) {
       const ced = db.get('orgs', p.cedenteId) || {};
-      return { ced, head: ['Competência', 'Indicado', 'Base TS (R$)', 'Premiação total (R$)', 'Split congelado (%)', 'Parte do subparceiro (R$)', 'Status do repasse'], row: [fmt.monthLong(p.competencia), ced.fantasia || ced.nome || '', (p.baseTS || 0).toFixed(2).replace('.', ','), (p.total || 0).toFixed(2).replace('.', ','), String(p.splitPct || 0), (p.parteSub || 0).toFixed(2).replace('.', ','), p.repasseSub && p.repasseSub.status === 'repassado' ? 'repassado em ' + fmt.date(p.repasseSub.em) : 'pendente'] };
+      return { ced, head: ['Competência', 'Indicado', 'Base TS (R$)', 'Premiação total (R$)', 'Split congelado (%)', 'Parte do subparceiro (R$)', 'Status do repasse'], row: [fmt.monthLong(p.competencia), ced.fantasia || ced.nome || '', (p.baseTS || 0).toFixed(2).replace('.', ','), (p.total || 0).toFixed(2).replace('.', ','), String(p.splitPct || 0), (p.parteSub || 0).toFixed(2).replace('.', ','), p.repasseSub && p.repasseSub.status === 'repassado' ? 'repassado em ' + fmt.date(p.repasseSub.em) : (E.REPASSE_SUB[repasseStatus(p)] || ['—'])[0].toLowerCase()] };
     }
     return h('div.stack',
-      h('div.grid.g3.keep2', ui.kpi({ label: 'Comissão acumulada', value: Math.round(totSub), fmt: 'brl', icon: 'hand-coins', tone: 'amber' }), ui.kpi({ label: 'Competências', value: rows.length, icon: 'file-text' }), ui.kpi({ label: 'Repasses pendentes', value: pend.length, icon: 'flag', tone: pend.length ? 'amber' : 'green' })),
+      h('div.grid.g4.keep2', ui.kpi({ label: 'Comissão acumulada', value: Math.round(totSub), fmt: 'brl', icon: 'hand-coins', tone: 'amber', hint: 'Sem a competência em contestação' }), ui.kpi({ label: 'Em contestação', value: Math.round(totContest), fmt: 'brl', icon: 'flag', tone: totContest ? 'blue' : 'green', hint: totContest ? 'À parte: só vira devida depois da decisão e do pagamento da Cedy' : 'Nada em contestação' }), ui.kpi({ label: 'Competências', value: rows.length, icon: 'file-text' }), ui.kpi({ label: 'Repasses devidos', value: pend.length, icon: 'flag', tone: pend.length ? 'amber' : 'green', hint: pend.length ? 'A Cedy já pagou a premiação' : 'Nada devido agora' })),
+      rows.some((p) => repasseStatus(p) === 'aguardando') ? ui.callout({ tone: 'info', title: 'Devido só depois que a Cedy pagar', text: 'O repasse ao subparceiro só fica devido quando a Cedy paga a premiação da competência (no dia 20, depois da aprovação). Antes disso a linha mostra "Aguardando pagamento da Cedy".' }) : null,
       ui.card({ title: 'Extrato por competência', subtitle: 'Split congelado na apuração. Mudança de split nunca retroage.' },
         rows.length ? ui.table({
           rows, rowKey: (p) => p.id,
           columns: [
-            { key: 'comp', label: 'Competência', mobile: 'primary', render: (p) => h('div', h('strong.nowrap', fmt.monthLong(p.competencia)), h('div.small.muted', (db.get('orgs', p.cedenteId) || {}).fantasia || '')) },
+            { key: 'comp', label: 'Competência', mobile: 'primary', render: (p) => h('div', h('strong.nowrap', fmt.monthLong(p.competencia)), h('div.small.muted', p.cedenteId ? ((db.get('orgs', p.cedenteId) || {}).fantasia || '') : 'sem operação paga')) },
             { key: 'total', label: 'Premiação', align: 'right', mobile: 'hide', render: (p) => h('span.num', fmt.brl(p.total)) },
             { key: 'split', label: 'Split', align: 'right', render: (p) => h('span.num', (p.splitPct || 0) + '%') },
             { key: 'parte', label: 'Parte do sub', align: 'right', render: (p) => h('strong.num', fmt.brl(p.parteSub || 0)) },
-            { key: 'rep', label: 'Repasse', render: (p) => repasseStatus(p) === 'repassado' ? ui.badge('Repassado', 'green', { dot: true }) : repasseStatus(p) === 'pendente' ? ui.badge('Pendente', 'amber', { dot: true }) : h('span.muted', '—') },
+            { key: 'rep', label: 'Repasse', render: (p) => repasseBadge(p) },
             {
               key: 'acao', label: '', align: 'right', render: (p) => h('div.orig-actions',
-                repasseStatus(p) === 'pendente' ? ui.btn('Marcar repassado', { size: 'sm', onclick: () => markPaid(p) }) : h('span.small.muted', p.repasseSub && p.repasseSub.em ? fmt.date(p.repasseSub.em) : ''),
+                repasseStatus(p) === 'devido' ? ui.btn('Marcar repassado', { size: 'sm', variant: 'primary', onclick: () => markPaid(p) }) : h('span.small.muted', p.repasseSub && p.repasseSub.em ? fmt.date(p.repasseSub.em) : ''),
                 ui.moreMenu([
                   { label: 'Baixar demonstrativo (CSV)', icon: 'download', onclick: () => { const d = demonstrativo(p); downloadCSV('demonstrativo-' + s.id + '-' + p.competencia + '.csv', d.head, [d.row]); ui.toast('CSV baixado', { type: 'success' }); } },
                   { label: 'Imprimir demonstrativo', icon: 'printer', onclick: () => { const d = demonstrativo(p); printDoc('Demonstrativo de repasse · ' + fmt.monthLong(p.competencia), h('table', { class: 'orig-print-tbl' }, h('tbody', d.head.map((hh, i) => h('tr', h('th', hh), h('td', d.row[i])))))); } },

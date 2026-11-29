@@ -1,0 +1,27 @@
+/* Cedy, estilos das telas d13 (pós-vencimento). Prefixo de classe: d13-. Só tokens, sem hex (tema escuro ok). */
+
+/* blocos vazios de ui.live (aviso de restrição ausente) não ocupam espaço na pilha */
+.stack > .live:empty { display: none; }
+
+/* simulador "Se o sacado atrasar" */
+.d13-sim-note { display: flex; align-items: flex-start; gap: var(--s-2); margin: 0; color: var(--ink-3); }
+.d13-sim-note .i { flex: none; margin-top: 3px; }
+.d13-sim .tbl-wrap { overflow-x: auto; }
+.d13-prev { margin-left: var(--s-2); font-weight: 600; }
+
+/* aviso de restrição ao cedente */
+.d13-restr .callout-actions { margin-top: var(--s-2); }
+
+/* apoio à cobrança */
+.d13-apoio .card-body { display: flex; flex-direction: column; gap: var(--s-3); }
+
+/* fila da Mesa */
+.d13-h { margin: var(--s-2) 0 0; font-size: var(--fs-md); font-weight: 650; }
+.d13-modelos { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.d13-modelos .btn { min-height: 40px; }
+.d13-page .tbl-wrap { overflow-x: auto; }
+
+@media (max-width: 640px) {
+  .d13-modelos { flex-direction: column; align-items: stretch; }
+  .d13-modelos .btn { width: 100%; justify-content: flex-start; }
+}

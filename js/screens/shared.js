@@ -443,6 +443,7 @@
         prefRow('Mercado simulado', 'Outros financiadores cobrem ofertas abertas sozinhos. Desligue para dar cada lance à mão.', swMerc),
         prefRow('Idioma', 'O protótipo só fala português.', h('div.sh-pref-sel', sIdioma)))];
     if (ctx.role === 'cedente') out.push(cardMercado());
+    if (C.liq && C.liq.vocabCard) { const vc = C.liq.vocabCard(); if (vc) out.splice(1, 0, vc); }
     return h('div.stack', out);
   }
 
@@ -732,19 +733,25 @@
       ['Como funciona o leilão reverso?', 'Você publica títulos e os financiadores competem oferecendo taxas cada vez menores. Só vale lance menor que o melhor atual, com passo mínimo de 0,01% a.m. O aceite é sempre seu (ou do teto automático que você configurou).'],
       ['O que é o corte das 14h30?', 'Aceites até 14h30 em dia útil geram pagamento até 17h do mesmo dia. Depois disso, o pagamento cai no próximo dia útil até 17h.'],
       ['O que é a firmeza de 3h?', 'Toda oferta fica firme por 3 horas: o financiador não pode retirá-la nesse período. Depois, pode retirar e o próximo melhor assume.'],
-      ['O que é regresso?', 'Com regresso, se o sacado não pagar, você recompra o título (multa de 2% mais mora de 1% a.m. pro rata, [INFERÊNCIA]). O programa Premium só admite operações com regresso.'],
+      ['O que é regresso?', `Com regresso, se o sacado não pagar, você recompra o título: saldo mais ${E.pv.regraTexto({})} (valores gerais da plataforma; cada programa ou financiador pode ter os seus, e o que vale é o do aceite, congelado na operação). O programa Premium só admite operações com regresso.`],
       ['O que são a TS e a Taxa de Acesso?', 'TS é a taxa de serviço paga pelo financiador: de 20% a 40% do spread sobre a SELIC, com piso de R$ 15 ou 0,08% a.m. A Taxa de Acesso é R$ 1.999 por mês, com 2 meses de carência e isenção no mês com ao menos 1 operação paga.'],
       ['O que é o LAR?', 'Limite de Antecipação de Recebíveis. Nos 3 primeiros meses, 80% do faturamento anual dividido por 365, vezes o seu prazo médio. Depois, passa a considerar os depósitos de sacados dos últimos 90 dias.'],
       ['O que é Recurso Livre?', 'Quando o sacado paga mais do que o saldo em aberto, a sobra vira Recurso Livre: dinheiro do cedente, sem retenção, liberado na conta de liquidação.'],
-      ['Como funciona a conciliação?', 'O motor confere 3 fatores: fonte pagadora (CNPJ do sacado), valor entre 50% e 110% do saldo e data a partir de 2 dias antes do vencimento. Exato e único liquida na hora. Empate, parcial ou fonte desconhecida vão para a Mesa Conciliadora (24h; 48h no empate).'],
+      ['Como funciona a conciliação?', 'Primeiro o motor procura a chave do documento de pagamento (nosso número do boleto ou referência única do Pix): achou, o título está identificado, mesmo que o valor seja diferente (diferença vai para parcial ou Recurso Livre). Sem chave, confere 3 fatores: fonte pagadora (CNPJ do sacado), valor entre 50% e 110% do saldo e data a partir de 2 dias antes do vencimento. Exato e único liquida na hora. Empate, parcial ou fonte desconhecida vão para a Mesa Conciliadora (24h; 48h no empate).'],
+      ['Quem emite o boleto e como o sacado paga?', 'Depende do modo de liquidação do programa. Modo A (padrão do piloto): o cedente emite o boleto no próprio banco e anexa um por título; a Cedy só concilia. Modo B: a conta de liquidação em nome do cedente fica num banco parceiro, que emite o documento (simulado). Modo C (duplicata escritural) está só declarado, sem fluxo no protótipo. O documento pode ser boleto, Pix com referência única ou dados da conta.'],
+      ['Quando o crédito passa ao financiador (titularidade)?', 'Por padrão, quando o financiador paga o cedente. O programa pode definir a passagem na assinatura da cessão pelas duas partes; se a operação for cancelada ou recusada depois disso, o crédito volta ao cedente. A regra é congelada na operação no aceite. Efeito jurídico depende de parecer [INFERÊNCIA].'],
+      ['O sacado é avisado da cessão?', 'Depende do programa: silencioso (ninguém avisa; o sacado só vê o boleto ou a conta), aviso pela Cedy, aviso pelo financiador, ou aviso com confirmação de recebimento no portal. O texto do aviso é ilustrativo e não declara efeito jurídico (P42).'],
+      ['O que é a cadeia do título?', 'Quatro papéis em sequência: emitente (sacador), devedor (sacado), credor atual e a quem pagar, com a regra que move o credor e desde quando. A identidade do financiador fica oculta ao cedente antes do aceite e ao sacado, salvo se o programa o notificar.'],
+      ['Duplicata, borderô e sacador são outra coisa?', 'São o vocabulário bancário para título, lote e emitente do título. A empresa escolhe em Configurações, Preferências, qual vocabulário a tela usa; no contrato e na trilha o termo canônico é único. Na cessão a empresa continua sendo o cedente.'],
+      ['O que é o nosso número?', 'É o identificador do boleto no banco emissor. Cada título tem o seu e ele não pode repetir. A Cedy usa o nosso número como chave para identificar o pagamento no extrato.'],
       ['Não leve operações para fora da plataforma', 'Negociar por fora com contrapartes conhecidas na Cedy (anti-bypass) gera multa de 12 meses de TS [INFERÊNCIA do valor]. Mantenha tudo na trilha.'],
       ['Como funcionam a segurança e o 2FA?', 'Todo usuário tem 2FA obrigatório e senha com força mínima. As sessões aparecem em Configurações > Segurança e podem ser encerradas à distância. A trilha registra quem fez o quê, com hash encadeado.'],
       ['Como a LGPD é tratada?', 'Dados pessoais servem só para KYC, crédito e conciliação. Você pode pedir exportação ou exclusão pelo canal Falar com a Mesa. Compartilhamos o mínimo com cada contraparte (anonimato até o aceite).'],
     ];
-    if (role === 'financiador') base.splice(4, 0, ['Como o motor avalia a minha política?', 'Cada lance é checado contra ticket, prazo, rating mínimo, setores e limites por cedente e sacado. Fora da política, o lance é recusado com o motivo. Dá para automatizar com lance automático dentro da política.']);
+    if (role === 'financiador') base.splice(4, 0, ['Como o motor avalia a minha política?', 'Cada lance é checado contra ticket, prazo, rating mínimo, setores e limites por cedente e sacado. O rating vem do provedor que você escolheu (Cedy ou o seu próprio) e da regra de consolidação, e a nota usada fica registrada na trilha. É informativo, não é garantia. Fora da política, o lance é recusado com o motivo. Dá para automatizar com lance automático dentro da política.']);
     if (role === 'originador') base.push(['Como ganho premiação?', '10% da TS das suas indicadas por 24 meses desde a 1ª operação paga, mais 30% de gestão enquanto a cedente estiver ativa (1 operação em 90 dias). Relatório no 5º dia útil, pagamento no dia 20 do mês seguinte, mínimo de R$ 100.']);
-    if (role === 'sacado') base.push(['Por que confirmam os meus títulos?', 'No programa Confia, a sua confirmação libera o título para leilão. Confirmar é rápido e evita travar o fornecedor. Contestar abre análise da Mesa.']);
-    if (role === 'ops') base.push(['Quais são os SLAs da Mesa?', 'Validação de lote em 6h (24h na primeira operação), janela das 8h às 18h em dias úteis. Mesa Conciliadora: 24h (48h em empate). Cadastro: análise em até 1 dia útil.']);
+    if (role === 'sacado') base.push(['Por que confirmam os meus títulos?', 'Em programas com confirmação (como o Confia), a sua confirmação libera o título para leilão. Confirmar é rápido e evita travar o fornecedor. Contestar abre análise da Mesa.'], ['Vejo a minha classificação?', 'Por padrão a Cedy não exibe a classificação informativa ao sacado. Em Fornecedores, "Minha classificação" permite pedir a revisão por uma pessoa da Cedy.']);
+    if (role === 'ops') base.push(['Quais são os SLAs da Mesa?', 'Validação de lote em 6h (24h na primeira operação), janela das 8h às 18h em dias úteis. Mesa Conciliadora: 24h (48h em empate). Cadastro: análise em até 1 dia útil.'], ['A Mesa pode decidir sozinha?', 'Só por faixa de risco e depois de solicitação com dois Superadmins. O padrão do piloto é a pessoa decidir sempre; sombra e assistido medem a concordância e o autônomo tem amostragem humana.']);
     return base;
   }
   const GLOSS = [['Aceite', 'Ato do cedente que fecha o leilão na melhor oferta.'], ['Balcão', 'Operação dirigida a um único financiador.'], ['Cessão', 'Transferência do crédito ao financiador, assinada por ambas as partes com ICP-Brasil.'], ['CET', 'Custo efetivo total da operação ao mês.'], ['Deságio', 'Desconto aplicado sobre o valor de face pela antecipação.'], ['Firmeza', 'Período de 3h em que a oferta não pode ser retirada.'], ['LAR', 'Limite de Antecipação de Recebíveis por cedente.'], ['Lastro', 'Documentos que provam o crédito (XML da NF-e, comprovantes).'], ['Mesa Conciliadora', 'Time Cedy que resolve créditos sem conciliação automática.'], ['Mesa de Operações', 'Time Cedy que valida lotes e cadastros.'], ['Recurso Livre', 'Sobra paga além do saldo em aberto, liberada ao cedente.'], ['Regresso', 'Recompra do título pelo cedente quando o sacado não paga.'], ['TS', 'Taxa de serviço da Cedy, paga pelo financiador.']];
@@ -771,7 +778,7 @@
             ui.field({ label: 'Assunto' }, fAssunto), wMsg, ui.field({ label: 'Anexo', optional: true }, fAnx),
             h('div.row.end', ui.btn('Enviar mensagem', { variant: 'primary', icon: 'send', onclick: () => sendMesa(role, fAssunto, fMsg, wMsg) })))),
         h('div.sh-grid-2',
-          ui.card({ title: 'Glossário' }, h('dl.sh-gloss', GLOSS.map(([t, d]) => [h('dt', t), h('dd', d)]).flat())),
+          ui.card({ title: 'Glossário', subtitle: 'Termos bancários e do marketplace lado a lado.' }, h('dl.sh-gloss', GLOSS.concat(C.t && C.t.glossario ? C.t.glossario() : []).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')).map(([t, d]) => [h('dt', t), h('dd', d)]).flat())),
           h('div.stack',
             ui.card({ title: 'Atalhos de teclado' }, h('div.sh-kbd-list', [['Ctrl K', 'Busca geral e comandos'], ['Ctrl /', 'Abrir o assistente'], ['Esc', 'Fechar janelas e menus']].map(([a, b]) => h('div.sh-kbd-row', h('span', b), h('kbd', a))))),
             ui.card({ title: 'Situação do serviço', subtitle: 'Referência do protótipo.' },
@@ -802,6 +809,39 @@
   function legalDrawer(title, text) {
     ui.drawer({ title, icon: 'file-text', size: 'sm', body: h('div.stack.tight', h('p.small.muted', 'Resumo em linguagem simples. O texto jurídico final sai com o parecer (P13).'), h('p', text)) });
   }
+
+  /* =====================================================================
+     Cessão sem as duas assinaturas (D15): prazo, desistência e encerramento.
+     Usado pelas telas do cedente, do financiador e da Mesa (C.cessaoUI).
+     ===================================================================== */
+  const cessaoUI = (C.cessaoUI = {});
+  /** Linha com o prazo de assinatura da cessão e a contagem regressiva. */
+  cessaoUI.prazo = function (op) {
+    if (!op || !op.assinaturaLimite) return null;
+    return h('div.row', icon('timer', 16), h('span', 'Prazo de assinatura: ', h('strong', fmt.datetime(op.assinaturaLimite))), ui.countdown(op.assinaturaLimite, { prefix: 'faltam', endLabel: 'prazo encerrado', warnMs: 4 * 3600e3 }));
+  };
+  /** Encerramento com motivo obrigatório. quem: 'cedente' (só depois do prazo) | 'mesa'. Resolve true se encerrou. */
+  cessaoUI.encerrar = function (opId, { quem } = {}) {
+    let texto = '';
+    const campo = ui.field({ label: 'Motivo do encerramento', required: true, hint: 'Fica na trilha da operação e vai para as duas partes. Mínimo de 10 caracteres.' },
+      ui.input({ type: 'textarea', rows: 3, placeholder: quem === 'mesa' ? 'Ex.: o cedente pediu o cancelamento por escrito.' : 'Ex.: o financiador não assinou no prazo combinado.', onInput: (v) => { texto = v; } }));
+    const m = ui.modal({ title: `Encerrar ${opId}?`, icon: 'triangle-alert', tone: 'red', size: 'sm',
+      body: h('div.stack.tight', h('p', 'Os títulos voltam a ficar disponíveis, o limite do cedente é devolvido e o contrato de cessão é cancelado. Não há cobrança de tarifa.'), campo),
+      footer: (api) => [ui.btn('Voltar', { variant: 'ghost', onclick: () => api.close(false) }), ui.btn('Encerrar cessão', { variant: 'danger', icon: 'ban', onclick: () => {
+        const r = E.encerrarCessao(opId, { userId: session.get().userId, motivo: texto });
+        if (!r.ok) { if (r.codigo === 'MOTIVO') { campo.setError(r.erro); return; } ui.toast('Não foi possível encerrar', { type: 'error', text: r.erro }); return; }
+        if (quem === 'mesa') ui.toast('Cessão encerrada', { type: 'success', text: `${opId}: títulos disponíveis e limite devolvido ao cedente.` }); api.close(true);
+      } })] });
+    return m.promise.then((v) => !!v);
+  };
+  /** Financiador vencedor desiste antes do prazo e antes de assinar. Sem tarifa. */
+  cessaoUI.desistir = async function (opId) {
+    if (!await ui.confirm({ title: `Desistir de ${opId}?`, text: 'Você deixa a cessão sem assinar. Os títulos voltam ao cedente e o limite dele é devolvido. Não há cobrança de tarifa, mas a ocorrência fica na sua reputação na plataforma.', tone: 'danger', confirmLabel: 'Desistir da cessão' })) return false;
+    const r = E.desistirCessao(opId, { userId: session.get().userId });
+    if (!r.ok) { ui.toast('Não foi possível desistir', { type: 'error', text: r.erro }); return false; }
+    // o aviso da desistência chega pelas notificações (toast e caixa de entrada) da própria empresa
+    return true;
+  };
 
   /* As notificações vivem na caixa de entrada unificada (screens/com.js): /<perfil>/mensagens */
 

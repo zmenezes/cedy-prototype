@@ -1,0 +1,17 @@
+/* Agente de auditoria e determinismo (prefixo det-). Violeta só para IA: regra usa o selo neutro "Regra". */
+.det-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); }
+.det-regra { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: var(--r-pill); font-size: 11px; font-weight: 700; background: var(--surface-2, var(--line)); color: var(--ink-2); border: 1px solid var(--line); }
+.det-ev { margin: 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); }
+.det-prot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.det-prot-i { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); color: var(--ink-2); }
+.det-prot-i svg { flex: none; margin-top: 2px; }
+.det-prot-i small { display: block; color: var(--ink-3); }
+.det-divs { display: flex; flex-direction: column; gap: var(--s-3); }
+.det-div { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); }
+.det-div-t { display: flex; justify-content: space-between; gap: var(--s-3); align-items: flex-start; }
+.det-div-c { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); font-size: var(--fs-sm); }
+.det-div p { margin: 0; }
+.det-crit-l { display: grid; grid-template-columns: 90px repeat(2, minmax(0, 1fr)); gap: var(--s-3); align-items: end; }
+.det-page .card-body { display: flex; flex-direction: column; gap: var(--s-3); }
+@media (max-width: 1100px) { .det-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .det-kpis, .det-prot, .det-div-c, .det-crit-l { grid-template-columns: minmax(0, 1fr); } }

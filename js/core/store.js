@@ -12,11 +12,12 @@
 (function () {
   const C = window.Cedy;
   const KEY = 'cedy-proto-0.1';
-  const VERSION = 10;
+  const VERSION = 15;
 
   const COLLECTIONS = ['orgs', 'users', 'titulos', 'operacoes', 'lances', 'contratos', 'extrato', 'repasses', 'faturas', 'premiacoes',
     'kyc', 'convites', 'agentes', 'propostas', 'produtos', 'notifs', 'lotes', 'contestacoes', 'casosMesa', 'subparceiros', 'aprovacoes', 'incidentes', 'servicos', 'backups', 'titulares', 'eventosSeg', 'usoIA', 'modelosIA', 'integracoes',
-    'conversas', 'mensagens', 'notasCedy', 'alertasContato', 'denuncias', 'bloqueiosCom', 'acoesChamado', 'comunicados', 'ciencias', 'respostasIA', 'acessosCom', 'recomendacoes'];
+    'conversas', 'mensagens', 'notasCedy', 'alertasContato', 'denuncias', 'bloqueiosCom', 'acoesChamado', 'comunicados', 'ciencias', 'respostasIA', 'acessosCom', 'recomendacoes', 'capacidades', 'migracoes',
+    'parametros', 'modulosContrato', 'aceitesContrato', 'docsPagamento', 'notificacoesSacado', 'apoiosCobranca', 'cobrancas', 'checagens', 'ratings', 'repactuacoes'];
 
   let S = null;           // estado
   const subs = new Map(); // tópico -> Set(fn)

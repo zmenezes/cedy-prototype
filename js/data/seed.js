@@ -28,7 +28,7 @@
 
     S.config = { selicAa: 14.0, horarioValidacao: { ini: 8, fim: 18 }, cutoffAceite: '14:30', cutoffPagamento: '17:00', firmezaHoras: 3, taxaAcessoMensal: 1999, carenciaMeses: 2, tsPiso: 15, tsPisoPctAm: 0.08,
       tarifaDesistenciaPctAm: 0.5, premiacaoIndicacao: 0.10, premiacaoGestao: 0.30, premiacaoJanelaMeses: 24, inatividadeDias: 90, premiacaoMinima: 100, slaValidacaoH: 6, slaPrimeiraOpH: 24, passoMinLance: 0.01,
-      conciliacao: { valorMin: 0.5, valorMax: 1.1, slaH: 24, slaEmpateH: 48 }, repasseDiasUteis: 1, mesaSimulada: true, reajusteIPCA: 'Todo 1º de janeiro' };
+      conciliacao: { valorMin: 0.5, valorMax: 1.1, slaH: 24, slaEmpateH: 48 }, repasseDiasUteis: 1, mesaSimulada: false, reajusteIPCA: 'Todo 1º de janeiro' };
 
     const prod = (p) => { S.produtos[p.id] = Object.assign({ versao: 3, vigenteDesde: T(2026, 8, 1), historico: [{ versao: 2, vigenteDesde: T(2026, 3, 1), tsPct: p.tsPct + 5, nota: 'Versão anterior' }, { versao: 1, vigenteDesde: T(2026, 1, 15), tsPct: p.tsPct + 5, nota: 'Lançamento' }] }, p); };
     prod({ id: 'premium', nome: 'Cedy Premium', desc: 'Operação silenciosa: o sacado não é notificado. Nota fiscal com comprovante de entrega. Sempre com regresso.', silencioso: true, ticketMin: 20000, prazoMin: 15, prazoMax: 180, lastro: ['NF-e (XML)', 'Comprovante de entrega ou aceite'], permiteSemRegresso: false, tsPct: 30, fonte: 'Premium (ticket ≥ R$ 20 mil, 15–180 dias); TS 30% é [INFERÊNCIA]' });
@@ -61,20 +61,24 @@
     fin('f-orla', 'Orla Crédito ESC Ltda', 'Orla Crédito', '33445566', 'ESC', 'ativo', T(2026, 6, 1), pol({ taxaMinima: 2.0, ticketMax: 250000, ratingMin: 'D', prazoMax: 120 }));
     fin('f-kappa', 'Kappa Gestão de Recursos FIDC', 'Kappa FIDC', '44556677', 'FIDC', 'kyc', null, pol({}));
     // Sacados
-    const sac = (id, nome, fantasia, b8, setor, rating, extra) => add(Object.assign({ id, kind: 'sacado', nome, fantasia, cnpj: cnpj(b8), cidade: pick(['São Paulo', 'Campinas', 'Curitiba', 'Recife', 'Salvador', 'Betim']), uf: pick(['SP', 'PR', 'PE', 'BA', 'MG']), setor, rating, status: 'ativo', porteSacado: 'Grande', pagamentoMedioDias: Math.round(between(-1, 4)) }, extra || {}));
-    sac('s-boacompra', 'Rede Boa Compra Supermercados S.A.', 'Boa Compra', '55667788', 'Varejo', 'A');
-    sac('s-montrel', 'Montrel Montadora de Veículos S.A.', 'Montrel', '66778899', 'Automotivo', 'A');
-    sac('s-cimentar', 'Cimentar Materiais de Construção S.A.', 'Cimentar', '77889900', 'Construção', 'B');
-    sac('s-fortaleza', 'Atacadão Fortaleza Distribuidora Ltda', 'Atacadão Fortaleza', '88990011', 'Varejo', 'B');
-    sac('s-solaris', 'Solaris Energia Renovável S.A.', 'Solaris Energia', '99001122', 'Energia', 'A');
-    sac('s-metropol', 'Metrópole Shopping Centers S.A.', 'Metrópole Shopping', '10112233', 'Imobiliário', 'B');
-    sac('s-agrovia', 'Agrovia Cooperativa Agroindustrial', 'Agrovia', '20223344', 'Agro', 'B');
-    sac('s-tempus', 'Tempus Eletrodomésticos Ltda', 'Tempus', '30334455', 'Varejo', 'C', { pagamentoMedioDias: 6 });
-    sac('s-nexo', 'Nexo Telecomunicações S.A.', 'Nexo Telecom', '40445566', 'Telecom', 'A');
-    sac('s-docevida', 'Doce Vida Alimentos S.A.', 'Doce Vida', '50556677', 'Alimentos', 'B');
-    sac('s-ferrobras', 'Ferrobrás Siderúrgica S.A.', 'Ferrobrás', '60667788', 'Siderurgia', 'A');
-    sac('s-vida', 'Rede Vida Hospitalar S.A.', 'Rede Vida', '70778899', 'Saúde', 'C');
-    sac('s-pilar', 'Construtora Pilar Ltda', 'Construtora Pilar', '80889900', 'Construção', 'D', { restricao: 'protesto em aberto (tabelionato)' });
+    const UF_DA_CIDADE = { 'São Paulo': 'SP', 'Campinas': 'SP', 'Curitiba': 'PR', 'Recife': 'PE', 'Salvador': 'BA', 'Betim': 'MG' };
+    // pick() do UF é mantido (e descartado) para não deslocar a sequência pseudoaleatória do restante do seed
+    // D12: o rating deixou de ser campo do cadastro. A nota Cedy é calculada por E.rating a partir de pontualidade, restrições, porte, setor e histórico;
+    // porte e pagamentoMedioDias abaixo são as entradas calibradas para reproduzir as letras de antes (A: Boa Compra, Montrel, Solaris, Nexo, Ferrobrás; B: Cimentar, Atacadão Fortaleza, Metrópole, Agrovia, Doce Vida; C: Tempus, Rede Vida; D: Pilar).
+    const sac = (id, nome, fantasia, b8, setor, extra) => { const cidade = pick(['São Paulo', 'Campinas', 'Curitiba', 'Recife', 'Salvador', 'Betim']); pick(['SP', 'PR', 'PE', 'BA', 'MG']); return add(Object.assign({ id, kind: 'sacado', nome, fantasia, cnpj: cnpj(b8), cidade, uf: UF_DA_CIDADE[cidade], setor, status: 'ativo', porteSacado: 'Grande', pagamentoMedioDias: Math.round(between(-1, 4)) }, extra || {})); };
+    sac('s-boacompra', 'Rede Boa Compra Supermercados S.A.', 'Boa Compra', '55667788', 'Varejo');
+    sac('s-montrel', 'Montrel Montadora de Veículos S.A.', 'Montrel', '66778899', 'Automotivo');
+    sac('s-cimentar', 'Cimentar Materiais de Construção S.A.', 'Cimentar', '77889900', 'Construção', { porteSacado: 'Médio', pagamentoMedioDias: 8 });
+    sac('s-fortaleza', 'Atacadão Fortaleza Distribuidora Ltda', 'Atacadão Fortaleza', '88990011', 'Varejo', { porteSacado: 'Médio', pagamentoMedioDias: 9 });
+    sac('s-solaris', 'Solaris Energia Renovável S.A.', 'Solaris Energia', '99001122', 'Energia');
+    sac('s-metropol', 'Metrópole Shopping Centers S.A.', 'Metrópole Shopping', '10112233', 'Imobiliário', { porteSacado: 'Médio', pagamentoMedioDias: 8 });
+    sac('s-agrovia', 'Agrovia Cooperativa Agroindustrial', 'Agrovia', '20223344', 'Agro', { porteSacado: 'Médio', pagamentoMedioDias: 8 });
+    sac('s-tempus', 'Tempus Eletrodomésticos Ltda', 'Tempus', '30334455', 'Varejo', { porteSacado: 'Pequeno', pagamentoMedioDias: 12 });
+    sac('s-nexo', 'Nexo Telecomunicações S.A.', 'Nexo Telecom', '40445566', 'Telecom');
+    sac('s-docevida', 'Doce Vida Alimentos S.A.', 'Doce Vida', '50556677', 'Alimentos', { porteSacado: 'Médio', pagamentoMedioDias: 9 });
+    sac('s-ferrobras', 'Ferrobrás Siderúrgica S.A.', 'Ferrobrás', '60667788', 'Siderurgia');
+    sac('s-vida', 'Rede Vida Hospitalar S.A.', 'Rede Vida', '70778899', 'Saúde', { porteSacado: 'Médio', pagamentoMedioDias: 14 });
+    sac('s-pilar', 'Construtora Pilar Ltda', 'Construtora Pilar', '80889900', 'Construção', { restricao: 'protesto em aberto (tabelionato)', porteSacado: 'Pequeno', pagamentoMedioDias: 14 });
     // Originadores
     const orig = (id, nome, fantasia, b8, desde) => add({ id, kind: 'originador', nome, fantasia, cnpj: cnpj(b8), cidade: 'São Paulo', uf: 'SP', status: 'ativo', ativoDesde: desde, contaPremiacao: { banco: '341 Itaú', agencia: '3201', conta: '45871-0', titularCnpj: true } });
     orig('o-lumen', 'Lumen Consultoria Financeira Ltda', 'Lumen Consultoria', '91011121', T(2026, 1, 12));
@@ -95,8 +99,8 @@
     usr('u-vertice-2', 'Helena Souza', 'helena.souza@verticecapital.com.br', 'Analista de crédito', 'f-vertice', 'operador', true, 330);
     usr('u-vertice-3', 'Otávio Campos', 'otavio@verticecapital.com.br', 'Compliance', 'f-vertice', 'leitor', false, 60);
     usr('u-nordeste-1', 'Eduardo Neves', 'eduardo@nordestefomento.com.br', 'Diretor', 'f-nordeste', 'admin', true, 100);
-    usr('u-atlas-1', 'Camila Furtado', 'camila@atlassec.com.br', 'Head de crédito', 'f-atlas', 'admin', false, 280);
-    usr('u-prisma-1', 'Roberto Salles', 'roberto@bancoprisma.com.br', 'Superintendente', 'f-prisma', 'admin', false, 10);
+    usr('u-atlas-1', 'Camila Furtado', 'camila@atlassec.com.br', 'Head de crédito', 'f-atlas', 'admin', true, 280);
+    usr('u-prisma-1', 'Roberto Salles', 'roberto@bancoprisma.com.br', 'Superintendente', 'f-prisma', 'admin', true, 10);
     usr('u-orla-1', 'Vanessa Cunha', 'vanessa@orlacredito.com.br', 'Sócia', 'f-orla', 'admin', false, 170);
     usr('u-lumen-1', 'Carlos Bastos', 'carlos@lumenconsultoria.com.br', 'Sócio', 'o-lumen', 'admin', true, 150);
     usr('u-lumen-2', 'Juliana Freitas', 'juliana@lumenconsultoria.com.br', 'Consultora', 'o-lumen', 'operador', false, 310);
@@ -117,6 +121,7 @@
     ag('ag-cobranca', 'Agente de Cobrança e Régua', 'Lembretes a sacados e cedentes antes e depois do vencimento. Não altera valores.', 'autonomo', 'autonomo', 'R1', { execucoes30d: 342, aceitas: 0.99, correcoes: 0.0, tempoMedio: '1 s' });
     ag('ag-atendimento', 'Agente de atendimento', 'Triagem e rascunho de resposta para a Mesa e resposta informativa com fonte nos chamados. Só chega a autônomo na categoria informativa; nunca age sobre dinheiro, acesso ou cadastro.', 'autonomo', 'autonomo', 'R0', { execucoes30d: 238, aceitas: 0.96, correcoes: 0.04, tempoMedio: '2 s', obs: 'Autônomo só na categoria "informativa com fonte", depois de 200 respostas revisadas, 95% sem edição e nenhum incidente.' });
     ag('ag-calibracao', 'Agente de calibração', 'Mede SLA, fila, custo e outros indicadores e recomenda mudança de parâmetro, abrindo a solicitação já preenchida para o Superadmin. Nunca altera parâmetro: só pessoas aprovam. Não atua em segurança nem em retenção e residência de dados.', 'assistido', 'assistido', 'R2', { execucoes30d: 0, aceitas: 0, correcoes: 0, tempoMedio: '4 s', obs: 'Ciclo semanal. Parâmetros econômicos (R3) exigem dois Superadmins.' });
+    ag('ag-auditoria', 'Agente de auditoria e determinismo', 'Avalia o trabalho dos demais agentes (aceite, edição, incidente, custo) por consulta, classifica cada capacidade em regra, híbrida ou que precisa de LLM e propõe migrar para regra o que puder ser determinístico, com a regra em sombra antes de valer. Nunca liga regra nem desliga agente: só pessoas aprovam. Não atua em segurança nem em retenção e residência de dados.', 'assistido', 'assistido', 'R2', { execucoes30d: 0, aceitas: 0, correcoes: 0, tempoMedio: '3 s', obs: 'Medição por consulta (sem LLM); LLM só para redigir a proposta. Ciclo semanal. Regra com dinheiro, taxa, cessão ou conta (R3) exige dois Superadmins.' });
     return S;
   }
 
@@ -280,8 +285,8 @@
 
     // faturas: situações realistas
     db.all('faturas').forEach((f) => { const venc = f.vencimento < NOW; if (!venc) return; const m = Number(f.competencia.slice(5)); if (f.total === 0) { db.patch('faturas', f.id, { status: 'isenta' }); return; } if (m <= 9 || f.finId === 'f-vertice' || f.finId === 'f-prisma') db.patch('faturas', f.id, { status: 'paga', pagaEm: f.vencimento - 2 * 86400000 }); else if (f.finId === 'f-nordeste') db.patch('faturas', f.id, { status: 'vencida' }); else db.patch('faturas', f.id, { status: 'paga', pagaEm: f.vencimento }); });
-    db.all('premiacoes').forEach((p) => { const [y, m] = p.competencia.split('-').map(Number); if (p.pagamentoEm < NOW) db.patch('premiacoes', p.id, { status: p.total >= 100 ? 'pago' : 'retido', pagoEm: p.pagamentoEm }); else if (p.relatorioEm < NOW) db.patch('premiacoes', p.id, { status: p.total >= 100 ? 'aprovado' : 'retido' }); });
-    const ultimaP = db.all('premiacoes').filter((p) => p.origId === 'o-lumen' && p.competencia === '2026-10')[0]; if (ultimaP) { db.put('contestacoes', { id: 'ct-1', premiacaoId: ultimaP.id, origId: 'o-lumen', motivo: 'A operação OP-26-0443 não aparece no relatório de outubro.', abertaEm: d(11, 12, 15, 0), status: 'em_analise' }); db.patch('premiacoes', ultimaP.id, { status: 'em_contestacao' }); }
+    db.all('premiacoes').forEach((p) => { if (p.status === 'sem_movimento') return; const [y, m] = p.competencia.split('-').map(Number); if (p.pagamentoEm < NOW) db.patch('premiacoes', p.id, { status: p.total >= 100 ? 'pago' : 'retido', pagoEm: p.pagamentoEm }); else if (p.relatorioEm < NOW) db.patch('premiacoes', p.id, { status: p.total >= 100 ? 'aprovado' : 'retido' }); });
+    const ultimaP = db.all('premiacoes').filter((p) => p.origId === 'o-lumen' && p.competencia === '2026-10')[0]; if (ultimaP) { db.put('contestacoes', { id: 'ct-1', premiacaoId: ultimaP.id, origId: 'o-lumen', motivo: 'A operação OP-26-0443 não aparece no relatório de outubro.', abertaEm: d(11, 12, 15, 0), slaAte: E.contestacaoSlaAte(d(11, 12, 15, 0)), slaDiasUteis: E.par.get('premiacao.contestacaoSlaDiasUteis'), responsavelId: null, status: 'em_analise' }); db.patch('premiacoes', ultimaP.id, { status: 'em_contestacao' }); }
     return { lt };
   }
 
@@ -299,7 +304,7 @@
     kyc('c-brisa', 'pendencia', 'cedente', { 4: { status: 'divergente', agente: { confianca: 0.52, nota: 'DRE informa faturamento 18% menor que a soma das NF-e de amostra.' } }, 5: { status: 'expirado', agente: { confianca: 0.98, nota: 'Certidão vencida em 02/11/2026.' } }, 6: { status: 'pendente', arquivo: null, agente: null } }, 'Faltam o comprovante da conta de liquidação e a certidão atualizada; faturamento divergente. Solicitar documentos.', 'medio');
     kyc('f-kappa', 'em_analise', 'financiador', { 2: { status: 'pendente', arquivo: null, agente: null } }, 'Falta o regulamento do fundo; demais documentos conferem. Não recomendo aprovar sem ele.', 'medio');
     kyc('c-campo', 'aprovado', 'cedente', null, 'Aprovado em 05/10/2026.', 'baixo'); db.patch('kyc', 'kyc-c-campo', { atualizadoEm: d(10, 5) });
-    ['c-aurora', 'c-tecnoparts', 'c-sertao', 'c-horizonte', 'c-nova', 'f-vertice', 'f-nordeste', 'f-atlas', 'f-prisma', 'f-orla'].forEach((o) => kyc(o, 'aprovado', S.orgs[o].kind, null, 'Aprovado na abertura da conta.', 'baixo'));
+    ['o-lumen', 'c-aurora', 'c-tecnoparts', 'c-sertao', 'c-horizonte', 'c-nova', 'f-vertice', 'f-nordeste', 'f-atlas', 'f-prisma', 'f-orla'].forEach((o) => kyc(o, 'aprovado', S.orgs[o].kind, null, o === 'o-lumen' ? 'Cadastro do originador aprovado na abertura da conta.' : 'Aprovado na abertura da conta.', 'baixo'));
     // Propostas dos agentes aguardando decisão humana
     const pr = (agenteId, tipo, ent, resumo, ev, conf, classe, extra) => db.put('propostas', Object.assign({ id: C.uid('pp'), agenteId, tipo, entidade: ent, resumo, evidencias: ev, confianca: conf, classe, status: 'pendente', ts: NOW - Math.round(rnd() * 1.2e7), nivelAgente: S.agentes[agenteId].nivel }, extra || {}));
     pr('ag-docs', 'aprovar_kyc', { kind: 'org', id: 'c-vale' }, 'Aprovar o cadastro da Metalúrgica Vale do Aço (cedente)', ['7 de 7 documentos legíveis e consistentes', 'CNPJ ativo há 14 anos, sem restrições', 'Sócios sem apontamentos em listas restritivas', 'Faturamento declarado: R$ 22,5 mi/ano, compatível'], 0.95, 'R1');
@@ -307,17 +312,20 @@
     pr('ag-docs', 'reprovar_kyc', { kind: 'org', id: 'f-kappa' }, 'Manter Kappa FIDC em pendência até receber o regulamento do fundo', ['Regulamento ausente', 'Demais documentos conferem'], 0.71, 'R1');
     pr('ag-conciliacao', 'ratear', { kind: 'casoMesa', id: 'pendente' }, 'Rateio sugerido para pagamento parcial da Ferrobrás (R$ 168.000)', ['Operação vencida hoje tem prioridade', 'Pagamento cobre 70% do saldo aberto', 'Sacado costuma pagar o restante em D+2'], 0.82, 'R3');
     pr('ag-prevalidacao', 'ajustar_politica', { kind: 'plataforma', id: 'premium' }, 'Reduzir o ticket mínimo do Cedy Premium de R$ 20 mil para R$ 15 mil', ['11 títulos recusados por ticket nos últimos 30 dias', '7 deles com sacados rating A', 'Financiadores ativos com ticket mínimo ≤ R$ 15 mil: 3 de 5'], 0.64, 'R2');
-    pr('ag-cobranca', 'regua', { kind: 'org', id: 's-tempus' }, 'Enviar lembrete reforçado à Tempus: título vencido há 6 dias', ['Vencido em 17/11', 'Histórico: 3 atrasos em 90 dias', 'Canal preferido: e-mail do contas a pagar'], 0.9, 'R1');
+    // a régua de cobrança (lembretes, aviso ao cedente e a tarefa da Mesa) nasce do motor de D13 em seed-posvenc.js, a partir dos marcos parametrizados
     return true;
   }
 
   function build() {
+    C.seeding = true;
     const S = base(); C.store._set(S);
     C.clock.set(C.clock.start);
-    scenario(S);
-    extras(S);
-    if (C.seedPlataforma) C.seedPlataforma(S);
-    if (C.seedCom) C.seedCom(S);
+    try {
+      scenario(S);
+      extras(S);
+      if (C.seedPlataforma) C.seedPlataforma(S);
+      if (C.seedCom) C.seedCom(S);
+    } finally { C.seeding = false; }
     // marca notificações antigas como lidas; mantém as das últimas 36h não lidas
     const db = C.store.db; const NOW = C.clock.start;
     db.all('notifs').forEach((n) => { if (n.ts < NOW - 36 * 3600e3) n.lida = true; });

@@ -121,7 +121,7 @@
         columns: [
           { key: 't', label: 'Solicitação', mobile: 'primary', render: (a) => h('div.cell-main', h('strong', a.titulo), h('small', h('span.mono', a.id), ' · ', tipoLabel(a.tipo), ' · ', ui.badge(a.classe, a.classe === 'R3' ? 'red' : 'amber'))) },
           { key: 's', label: 'Situação', render: (a) => h('div.op3-status', ui.status('proposta', a.status), a.status === 'pendente' ? ui.countdown(a.expiraEm, { prefix: 'expira em', endLabel: 'expirada' }) : null) },
-          { key: 'p', label: 'Pedida em', mobile: 'hide', render: (a) => h('span.small.nowrap', fmt.rel(a.solicitadoEm), h('br'), fmt.date(a.solicitadoEm)) },
+          { key: 'p', label: 'Pedida em', mobile: 'hide', render: (a) => h('span.small.nowrap', fmt.relSimples(a.solicitadoEm), h('br'), fmt.date(a.solicitadoEm)) },
           { key: 'd', label: 'Decisão', mobile: 'hide', render: (a) => (a.status === 'pendente' ? h('small.muted', 'aguardando o Superadmin') : h('div.cell-main', h('small', `${a.status === 'aprovada' ? 'Aprovada' : a.status === 'rejeitada' ? 'Rejeitada' : a.status === 'cancelada' ? 'Cancelada' : 'Expirada'} por ${userName(a.decididoPor)}`), a.decididoEm ? h('small.muted', fmt.rel(a.decididoEm)) : null)) },
         ], onRowClick: (a) => solicitacaoDrawer(a) }));
   }
@@ -132,9 +132,9 @@
       h('div.row', ui.badge(a.id, 'neutral', { icon: 'stamp' }), ui.badge(tipoLabel(a.tipo), 'blue'), ui.badge('Classe ' + a.classe, a.classe === 'R3' ? 'red' : 'amber'), ui.status('proposta', a.status)),
       a.status === 'pendente' ? ui.countdown(a.expiraEm, { prefix: 'Expira em', endLabel: 'Prazo esgotado' }) : null,
       a.resumo ? h('p', a.resumo) : null,
-      ui.card({ title: 'Motivo do pedido' }, h('p', a.motivo || '—'), h('small.muted', `Pedido por ${userName(a.solicitanteId)} ${fmt.rel(a.solicitadoEm)} (${fmt.datetime(a.solicitadoEm)}).`)),
+      ui.card({ title: 'Motivo do pedido' }, h('p', a.motivo || '—'), h('small.muted', `Pedido por ${userName(a.solicitanteId)} ${fmt.relSimples(a.solicitadoEm)} (${fmt.datetime(a.solicitadoEm)}).`)),
       ui.card({ title: 'Antes e depois' }, Ops.diffTable(a.antes, a.depois)),
-      decidida ? ui.card({ title: 'Decisão' }, ui.kv([[a.status === 'aprovada' ? 'Aprovada por' : a.status === 'rejeitada' ? 'Rejeitada por' : 'Encerrada', userName(a.decididoPor)], ['Quando', a.decididoEm ? fmt.datetime(a.decididoEm) + ' (' + fmt.rel(a.decididoEm) + ')' : '—'], ['Motivo', a.motivoDecisao || '—']])) : null);
+      decidida ? ui.card({ title: 'Decisão' }, ui.kv([[a.status === 'aprovada' ? 'Aprovada por' : a.status === 'rejeitada' ? 'Rejeitada por' : 'Encerrada', userName(a.decididoPor)], ['Quando', a.decididoEm ? fmt.datetime(a.decididoEm) + ' (' + fmt.relSimples(a.decididoEm) + ')' : '—'], ['Motivo', a.motivoDecisao || '—']])) : null);
     Ops.drawer({ title: a.titulo, subtitle: 'Solicitação ' + a.id, icon: 'stamp', size: 'lg', body: corpo,
       footer: (api) => [a.status === 'pendente' ? ui.btn('Cancelar solicitação', { variant: 'danger', icon: 'x', onclick: async () => {
         const okc = await ui.confirm({ title: 'Cancelar a solicitação ' + a.id + '?', icon: 'x', tone: 'danger', text: 'O Superadmin não vai mais decidir sobre este pedido. O efeito proposto não é aplicado.', confirmLabel: 'Cancelar solicitação' });
