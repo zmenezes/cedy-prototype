@@ -45,7 +45,7 @@
     const corpo = h('div.stack',
       ui.callout({ tone: 'warn', title: 'Texto ilustrativo', text: m.aviso }),
       h('div.row', ui.badge('Versão ' + v.versao, 'blue'), ui.badge('Vigente desde ' + fmt.date(v.vigenteDesde), 'neutral'), v.vigenteDesde > now() ? ui.badge('Ainda não vigente', 'amber') : null, m.adesao === 'opcional' ? ui.badge('Opcional', 'teal') : ui.badge('Obrigatório', 'neutral')),
-      ui.card({ title: 'Em resumo' }, h('ul.d14-resumo', (v.resumo || []).map((r) => h('li', r)))),
+      ui.card({ title: 'Em resumo' }, h('ul.d14-resumo', E.pac.resumo(v, ctxPar).map((r) => h('li', r)))),
       ui.card({ title: 'Cláusulas', subtitle: 'Valores de preço e regra seguem os parâmetros vigentes.' }, h('div.stack.tight', E.pac.texto(v, ctxPar).map((c, i) => h('div.d14-clausula', h('strong', `${i + 1}. ${c.titulo}`), h('p.small', c.texto))))),
       estado && estado.aceite ? ui.card({ title: 'Seu aceite' }, ui.kv([['Versão aceita', 'v' + estado.aceite.versao], ['Aceito por', nome(estado.aceite.userId)], ['Em', fmt.datetime(estado.aceite.ts)], ['Código do aceite', h('span.mono.small', estado.aceite.hash)]])) : null,
       ui.card({ title: 'Histórico de versões' }, h('ul.d14-hist', (m.versoes || []).slice().sort((a, b) => b.vigenteDesde - a.vigenteDesde).map((x) => h('li', h('strong', 'v' + x.versao), ` · vigente desde ${fmt.date(x.vigenteDesde)}`, x.vigenteDesde > now() ? ' (agendada)' : '', x.publicadoPor ? ` · publicada por ${nome(x.publicadoPor)}` : '')))));

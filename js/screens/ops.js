@@ -97,10 +97,11 @@
     const pode = (papel.perms || []).filter((p) => p !== '*').map((p) => C.OPS_PERMS[p] || p);
     const todas = Object.keys(C.OPS_PERMS).filter((p) => ['ops.lote', 'ops.conciliar', 'ops.kyc', 'ops.suspender', 'ops.agentes', 'ops.faturar'].includes(p));
     const naoPode = todas.filter((p) => !(papel.perms || []).includes(p)).map((p) => C.OPS_PERMS[p]);
+    const quebra = (b) => { b.style.whiteSpace = 'normal'; b.style.maxWidth = '100%'; return b; };
     return ui.card({ title: 'Seu papel: ' + papel.label + (u.perfil === 'admin' ? ' (líder)' : ''), subtitle: papel.desc || undefined },
       h('div.stack.tight',
-        pode.length ? h('div', h('div.small.strong', 'Você pode'), h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } }, pode.map((l) => ui.badge(l, 'green', { dot: true })))) : null,
-        naoPode.length ? h('div', h('div.small.strong', 'Fora do seu papel'), h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } }, naoPode.map((l) => ui.badge(l, 'neutral')))) : null,
+        pode.length ? h('div', h('div.small.strong', 'Você pode'), h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } }, pode.map((l) => quebra(ui.badge(l, 'green', { dot: true }))))) : null,
+        naoPode.length ? h('div', h('div.small.strong', 'Fora do seu papel'), h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } }, naoPode.map((l) => quebra(ui.badge(l, 'neutral'))))) : null,
         h('small.muted', 'As ações fora do seu papel aparecem desabilitadas com o motivo. Alterações críticas vão ao Superadmin em Minhas solicitações.')));
   }
 
@@ -163,10 +164,12 @@
     const items = [];
     db.where('operacoes', (o) => o.status === 'aguardando_pagamento' && now() > o.pagamentoLimite).forEach((o) => items.push({ tone: 'error', icon: 'triangle-alert', title: `Pagamento em atraso: ${o.id}`, text: `${fmt.brl(o.liquido)} de ${(orgOf(o.financiadorId) || {}).fantasia}, o limite era ${fmt.datetime(o.pagamentoLimite)}.`, link: '/ops/empresas/' + o.financiadorId }));
     db.where('operacoes', (o) => o.status === 'vencida').forEach((o) => items.push({ tone: 'error', icon: 'hourglass', title: `Operação vencida: ${o.id}`, text: `${fmt.brl(E.saldoAberto(o))} em aberto, ${(orgOf(o.cedenteId) || {}).fantasia}. ${o.regresso ? 'Com regresso.' : 'Sem regresso.'}`, link: '/ops/empresas/' + o.cedenteId + '?op=' + o.id }));
+    db.where('operacoes', (o) => o.status === 'cessao' && o.assinaturaLimite && o.assinaturaLimite - now() < E.par.get('cessao.lembreteHorasAntes', { op: o }) * 3600e3).sort((a, b) => a.assinaturaLimite - b.assinaturaLimite).forEach((o) => items.push({ tone: o.assinaturaLimite < now() ? 'error' : 'warn', icon: 'file-signature', title: `Cessão perto do prazo: ${o.id}`, text: `Falta ${{ cedente: 'o cedente', financiador: 'o financiador', ambos: 'o cedente e o financiador', nenhum: 'ninguém' }[E.faltaAssinar(o)]} assinar. Prazo ${fmt.datetime(o.assinaturaLimite)}${o.assinaturaLimite < now() ? ' (já passou: a cessão expira no próximo ciclo do relógio)' : ` (faltam ${fmt.dur(o.assinaturaLimite - now())})`}. A Mesa pode encerrar com motivo; sem as duas assinaturas, expira sozinha.`, link: '/ops/cessoes' }));
     db.where('orgs', (o) => o.kind === 'sacado' && o.restricao).forEach((s) => items.push({ tone: 'warn', icon: 'shield', title: `Sacado com restrição: ${s.fantasia}`, text: s.restricao, link: '/ops/empresas/' + s.id }));
     db.where('casosMesa', (c) => c.status === 'aberto' && ['sem_fonte', 'valor'].includes(c.tipo) && now() - c.abertoEm > 12 * 3600e3).forEach((c) => items.push({ tone: 'warn', icon: 'circle-question-mark', title: `Crédito sem fonte há mais de 12h: ${fmt.brl(c.valor)}`, text: c.motivo, link: '/ops/conciliacao/' + c.id }));
     { const dev = E.premiacoesDevidas(); if (dev.total) items.push({ tone: 'warn', icon: 'award', title: fmt.plural(dev.total, 'premiação devida', 'premiações devidas'), text: `${dev.aprovar.length ? fmt.plural(dev.aprovar.length, 'aguarda aprovação', 'aguardam aprovação') + ' (relatório já saiu)' : ''}${dev.aprovar.length && dev.pagar.length ? ' · ' : ''}${dev.pagar.length ? fmt.plural(dev.pagar.length, 'aguarda pagamento', 'aguardam pagamento') + ' (data de pagamento passou)' : ''}.`, link: '/ops/faturamento?aba=premios&devidas=1' }); }
     E.contestacoesVencidas().forEach((c) => items.push({ tone: 'error', icon: 'flag', title: `Contestação de premiação vencida: ${(orgOf(c.origId) || {}).fantasia || c.origId}`, text: `O prazo da Mesa era ${fmt.date(c.slaAte)} (${c.slaDiasUteis || E.par.get('premiacao.contestacaoSlaDiasUteis')} dias úteis). ${c.responsavelId ? 'Responsável: ' + ((C.store.db.get('users', c.responsavelId) || {}).nome || '—') : 'Sem responsável: assuma e decida.'}`, link: '/ops/faturamento?aba=premios&devidas=1' }));
+    E.premiacoesRetencaoVencida().forEach((p) => items.push({ tone: 'error', icon: 'lock', title: `Premiação retida por KYC passou do prazo: ${(orgOf(p.origId) || {}).fantasia || p.origId}`, text: `${fmt.brl(p.total)} (${p.competencia}) retidos há mais de ${E.par.get('premiacao.retencaoKycDiasMax')} dias. Segue retida até a Mesa liberar, manter com motivo ou cancelar.`, link: '/ops/faturamento?aba=premios' }));
     db.where('orgs', (o) => o.status === 'suspenso').forEach((o) => items.push({ tone: 'warn', icon: 'ban', title: `Cadastro suspenso: ${o.fantasia || o.nome}`, text: o.motivoSuspensao || 'Suspenso pela Mesa.', link: '/ops/empresas/' + o.id }));
     const np = db.where('propostas', (p) => p.status === 'pendente').length;
     if (np) items.push({ tone: 'ai', icon: 'sparkles', title: fmt.plural(np, 'proposta de agente aguardando', 'propostas de agentes aguardando'), text: 'Nenhum agente executa sozinho em R2 ou R3: a decisão é humana.', link: '/ops/agentes' });
@@ -490,12 +493,31 @@
         ] }));
   }
 
+  /** G30: reverte uma baixa direta (Mesa, ops.conciliar, motivo obrigatório): títulos voltam a Disponível e o crédito volta à Mesa em um caso novo. */
+  Ops.reverterBaixaDireta = function (linha) {
+    let motivo = null;
+    const nums = (linha.tituloIds || []).map((id) => (db.get('titulos', id) || {}).numero).filter(Boolean).join(', ');
+    const sobra = C.round2(C.sum((linha.matches || []).filter((m) => m.natureza === 'recurso_livre'), (m) => m.valor));
+    const campo = ui.field({ label: 'Motivo', required: true, hint: 'Mínimo de 10 caracteres. Fica na trilha (R3) e vai ao cedente.' }, (motivo = ui.input({ type: 'textarea', placeholder: 'Ex.: o Pix pagava outro título do mesmo sacado' })));
+    Ops.modal({ title: 'Reverter baixa direta', subtitle: `${nums} · crédito de ${fmt.brl(linha.valor)}`, icon: 'rotate-ccw', size: 'sm',
+      body: h('div.stack.tight',
+        ui.callout({ tone: 'warn', title: 'O que acontece', text: `Os títulos voltam a Disponível, ${sobra > 0.5 ? `os ${fmt.brl(sobra)} de Recurso Livre da sobra são desfeitos, ` : ''}o crédito volta a Na Mesa em um caso novo e o cedente é avisado. Não reabre sozinho: a Mesa decide de novo.` }),
+        campo),
+      footer: (api) => [ui.btn('Cancelar', { variant: 'ghost', onclick: () => api.close() }), ui.btn('Reverter baixa', { variant: 'danger', icon: 'rotate-ccw', onclick: () => {
+        const r = E.reverterPagoDireto(linha.id, { userId: meId(), motivo: motivo.value });
+        if (!r.ok) { campo.setError(r.erro || 'Não foi possível reverter.'); return; }
+        ui.toast('Baixa direta revertida', { type: 'success', text: 'O crédito voltou à Mesa Conciliadora.' });
+        api.close(); C.router.go('/ops/conciliacao/' + r.casoId);
+      } })] });
+  };
+  const btnReverterBaixa = (linha) => ui.btn('Reverter baixa direta', Object.assign({ size: 'sm', icon: 'rotate-ccw', onclick: Ops.guard('ops.conciliar', () => Ops.reverterBaixaDireta(linha)) }, Ops.permBtn('ops.conciliar')));
+
   function casoResolvidoView(caso, ced) {
     const linha = db.get('extrato', caso.linhaId);
     const devolvido = caso.resultado === 'nao_identificado';
     return h('div.stack.ops-page',
       ui.pageHeader({ eyebrow: 'Mesa Conciliadora', back: '/ops/conciliacao', title: 'Caso ' + casoCode(caso), subtitle: `${ced ? ced.fantasia || ced.nome : ''} · resolvido ${fmt.rel(caso.resolvidoEm || caso.abertoEm)}`, actions: [casoBadge(caso.tipo), ui.badge('Resolvido', 'green', { dot: true })] }),
-      ui.callout({ tone: 'success', icon: 'circle-check', title: devolvido ? 'Devolvido como Recurso Livre' : caso.resultado === 'pago_direto' ? `Baixado como pago pelo sacado, sem antecipação, por ${(userOf(caso.resolvidoPor) || {}).nome || 'Mesa'}` : `Rateio aplicado por ${(userOf(caso.resolvidoPor) || {}).nome || 'Mesa'}`, text: devolvido ? caso.motivo : (linha ? `Crédito de ${fmt.brl(linha.valor)} conciliado.` : null), actions: [ui.btn('Voltar para a fila', { size: 'sm', route: '/ops/conciliacao' })] }),
+      ui.callout({ tone: 'success', icon: 'circle-check', title: devolvido ? 'Devolvido como Recurso Livre' : caso.resultado === 'pago_direto' ? `Baixado como pago pelo sacado, sem antecipação, por ${(userOf(caso.resolvidoPor) || {}).nome || 'Mesa'}` : `Rateio aplicado por ${(userOf(caso.resolvidoPor) || {}).nome || 'Mesa'}`, text: devolvido ? caso.motivo : (linha ? `Crédito de ${fmt.brl(linha.valor)} conciliado.` : null), actions: [linha && linha.regra === 'direto' ? btnReverterBaixa(linha) : null, ui.btn('Voltar para a fila', { size: 'sm', route: '/ops/conciliacao' })] }),
       h('div.grid.g-main-side', h('div.stack', efeitoCard(linha), trilhaCard('extrato', caso.linhaId, 'Trilha do caso')), linha ? creditoCard(linha) : null));
   }
 
@@ -607,8 +629,8 @@
       const c = cand.find((x) => x.op.id === a.opId); const fin = orgOf(db.get('operacoes', a.opId).financiadorId);
       return h('div.small', h('span.mono', a.opId), ' recebe ', h('strong.nowrap', fmt.brl(a.valor)), h('span.muted', c && a.valor >= c.aberto - 0.5 ? ` e liquida. Repasse a ${(fin && fin.fantasia) || 'financiador'}.` : ' (parcial). Repasse parcial.'));
     });
-    /* sobra grande: destaque na confirmação; acima de X% do crédito exige ciência (X = conciliacao.sobraCienciaPct; padrão 30 enquanto a chave não estiver registrada) */
-    const sobraLimitePct = C.parOr('conciliacao.sobraCienciaPct', 30);
+    /* sobra grande: destaque na confirmação; acima de X% do crédito exige ciência (X = conciliacao.sobraCienciaPct, padrão 20) */
+    const sobraLimitePct = C.parOr('conciliacao.sobraCienciaPct', 20);
     const sobraPct = linha.valor > 0 ? (sobra / linha.valor) * 100 : 0;
     const sobraMaior = sobra > soma + 0.01; const exigeCiencia = sobraPct > sobraLimitePct + 1e-9;
     ui.confirm({ title: `Aplicar rateio de ${fmt.brl(linha.valor)}?`, tone: 'primary', icon: exigeCiencia ? 'triangle-alert' : undefined, confirmLabel: 'Aplicar rateio',
@@ -718,7 +740,7 @@
       h('div.stack.tight', h('p', k.agenteResumo || 'Sem resumo do agente.'), h('div.row', ui.badge('Risco ' + ({ baixo: 'baixo', medio: 'médio', alto: 'alto' }[k.risco] || '—'), k.risco === 'baixo' ? 'green' : 'amber'))));
     const dadosCard = ui.card({ title: 'Dados da empresa' },
       org ? ui.kv([['Razão social', org.nome], ['Nome fantasia', org.fantasia || '—'], ['CNPJ', fmt.cnpj(org.cnpj)], ['Cidade/UF', `${org.cidade || ''}/${org.uf || ''}`], ['Setor', org.setor || org.tipo || '—'], ['Faturamento anual', org.faturamentoAnual ? h('span.nowrap', fmt.brl(org.faturamentoAnual)) : '—'], ['Score Cedy', org.scoreCedy || 'em formação'], ['Situação', ui.status('org', org.status)]]
-        .concat(org.fundo ? [['Tipo de veículo', org.fundo.tipoVeiculo ? String(org.fundo.tipoVeiculo).toUpperCase() : '—'], ['Regulamento ou registro', org.fundo.regulamento || '—'], ['Administrador', org.fundo.administrador || '—'], ['Gestor', org.fundo.gestor || '—']] : []), { cols: 2 }) : h('span.muted', '—'));
+        .concat(org.fundo ? [['Tipo de veículo', org.fundo.tipoVeiculo ? String(org.fundo.tipoVeiculo).toUpperCase() : '—'], ['Regulamento ou registro', org.fundo.regulamento || '—']].concat(org.fundo.tipoVeiculo === 'fidc' ? [['Administrador', org.fundo.administrador || '—'], ['Gestor', org.fundo.gestor || '—']] : []) : []), { cols: 2 }) : h('span.muted', '—'));
     const docsCard = ui.card({ title: 'Documentos', subtitle: `${docs.filter((d) => d.status === 'ok').length} de ${docs.length} conferidos` },
       h('div.list', docs.map((d, i) => h('div.list-item.ops-docrow',
         h('span', { class: ['ops-check-ic', 'st-' + (d.status === 'ok' ? 'ok' : d.status === 'expirado' ? 'fail' : 'warn')] }, icon(d.status === 'ok' ? 'circle-check' : d.status === 'pendente' ? 'clock' : 'circle-alert', 16)),
@@ -809,6 +831,7 @@
           closeProps('org', k.orgId, 'rejeitada', { motivo: m });
           ledger.append({ actor: E.actors.user(meId()), acao: 'kyc.reprovado', entidade: { kind: 'org', id: k.orgId }, resumo: `Mesa reprovou o cadastro de ${(org && (org.fantasia || org.nome)) || k.orgId}: ${m}`, classe: 'R2' });
           notify.send({ to: { orgId: k.orgId }, tipo: 'erro', titulo: 'Cadastro não aprovado', corpo: m, link: homeOf(org) });
+          if (org && org.kind === 'originador') E.cancelarPremiacoesKycReprovado(org.id, { userId: meId() });
         });
         ui.toast('Cadastro reprovado', { type: 'info' });
         api.close(); C.router.go('/ops/kyc/' + k.id);

@@ -452,10 +452,10 @@
     return m.modo === 'ligacao' ? { codigo: 'AGUARDA_LIGACAO', modo: 'ligacao', msg: 'Aguardando a confirmação do sacado por ligação gravada da Mesa' + prog + '.' } : { codigo: 'AGUARDA_SACADO', modo: 'portal', msg: 'Aguardando a confirmação do sacado' + prog + '.' };
   };
   K.confirmacaoPendente = (t) => !!K.pendenciaConfirmacao(t);
-  /** Comprovante de entrega (decisão 16): o programa exige quando o lastro dele lista "comprovante de entrega ou aceite" (produtos.lastro); o parâmetro lastro.comprovanteBloqueia decide se a falta trava a publicação (padrão) ou é só aviso. */
+  /** Comprovante de entrega (decisão 16, G38): o programa diz explicitamente que exige (campo produtos.exigeComprovante); o parâmetro lastro.comprovanteBloqueia decide se a falta trava a publicação (padrão) ou é só aviso. */
   K.exigeComprovante = function (t) {
-    const p = db.get('produtos', t.produto); if (!p) return false;
-    return (p.lastro || []).some((l) => /entrega|aceite/i.test(l));
+    const p = db.get('produtos', t.produto);
+    return !!p && p.exigeComprovante === true;
   };
   /** null se o título está em ordem; senão { codigo, documento, msg } com o que falta antes de publicar. */
   K.pendenciaDocumento = function (t) {

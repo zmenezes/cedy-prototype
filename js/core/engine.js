@@ -374,7 +374,7 @@
     return ok({ op, fin, taxaAm, melhor, pol, met, passo });
   };
 
-  E.darLance = function (opId, finId, taxaAm, { userId, auto = false, actor } = {}) {
+  E.darLance = function (opId, finId, taxaAm, { userId, auto = false, actor, simulado = false } = {}) {
     const v = E.validarLance(opId, finId, taxaAm); if (!v.ok) return v;
     const { op, fin, pol, met } = v; taxaAm = v.taxaAm;
     let lance;
@@ -383,7 +383,7 @@
         db.patch('lances', l.id, { status: 'superado', superadoPor: finId, superadoEm: now() });
         if (l.finId !== finId) notify.send({ to: { orgId: l.finId }, tipo: 'alerta', titulo: `Sua oferta em ${opId} foi superada`, corpo: `Nova melhor taxa: ${fmt.taxa(taxaAm)}`, link: '/financiador/vitrine/' + opId });
       });
-      lance = db.put('lances', { id: C.uid('lc'), opId, finId, taxaAm, criadoEm: now(), firmeAte: now() + cfg().firmezaHoras * 3600e3, status: 'ativo', auto, userId: userId || null, liquido: met.liquido, cetAm: met.cetAm });
+      lance = db.put('lances', { id: C.uid('lc'), opId, finId, taxaAm, criadoEm: now(), firmeAte: now() + cfg().firmezaHoras * 3600e3, status: 'ativo', auto, simulado, userId: userId || null, liquido: met.liquido, cetAm: met.cetAm });
       ledger.append({ actor: actor || (auto ? A.motor('Política de crédito (lance automático)') : A.user(userId)), acao: 'lance.registrado', entidade: { kind: 'operacao', id: opId }, resumo: `${fin.fantasia || fin.nome} ofertou ${fmt.taxa(taxaAm)} em ${opId} (líquido ${fmt.brl(met.liquido)})`, classe: 'R2', detalhe: { lanceId: lance.id, auto, firmeAte: lance.firmeAte, notaUsada: pol.notaUsada } });
       const ntOferta = notify.send({ to: { orgId: op.cedenteId }, tipo: 'info', titulo: `Nova oferta em ${opId}: ${fmt.taxa(taxaAm)}`, corpo: `${fmt.brl(met.liquido)} líquidos · ${op.canal === 'balcao' ? (fin.fantasia || fin.nome) : 'financiador anônimo até o aceite'}${op.tetoTaxa && taxaAm > op.tetoTaxa + 1e-9 ? ` · acima do seu teto de aceite automático (${fmt.taxa(op.tetoTaxa)}): não fecha sozinha` : ''}`, link: '/cedente/operacoes/' + opId });
       ntOferta.ofertaOpId = opId; // CE-03/CE-18: o aviso deixa de valer quando a operação é aceita (ver aceitarLance)
@@ -502,14 +502,25 @@
   };
   const ACAO_CESSAO = { cessao_sem_assinatura: 'operacao.cessao_expirada', cessao_desistencia_financiador: 'operacao.cessao_desistencia', cessao_encerrada_mesa: 'operacao.cessao_encerrada' };
   const LADO_ROTULO = { cedente: 'o cedente', financiador: 'o financiador', ambos: 'o cedente e o financiador' };
-  /** Reputação por organização: contador de cessões que não chegaram às duas assinaturas por falha da empresa (expiração, desistência, encerramento). */
-  E.reputacaoCessao = (orgId) => (db.get('orgs', orgId) || {}).reputacaoCessao || { total: 0, porMotivo: {}, ultimas: [] };
+  /** Reputação por organização: contador de cessões que não chegaram às duas assinaturas por falha da empresa (expiração, desistência). Informativo, sem consequência automática (G27); só o financiador entra na escada de tarifa (G26). */
+  E.reputacaoCessao = (orgId) => (db.get('orgs', orgId) || {}).reputacaoCessao || { total: 0, porMotivo: {}, ultimas: [], eventos: [] };
+  /** Escada de tarifa de desistência do financiador (G26): isentas, janela móvel e % do líquido são parâmetros. `ocorrencias` conta as da janela; a próxima paga tarifa se ocorrencias + 1 > isentas. */
+  E.escadaDesistencia = function (orgId, t = now()) {
+    const isentas = E.par.get('cessao.desistenciaIsentas'); const janelaDias = E.par.get('cessao.desistenciaJanelaDias'); const pct = E.par.get('cessao.desistenciaTarifaPct');
+    const ocorrencias = (E.reputacaoCessao(orgId).eventos || []).filter((e) => e.tarifavel && e.ts > t - janelaDias * 86400000).length;
+    return { isentas, janelaDias, pct, ocorrencias, cobraProxima: ocorrencias + 1 > isentas, isentasRestantes: Math.max(0, isentas - ocorrencias) };
+  };
+  /** Registra a ocorrência e devolve a posição dela na escada ({ n, cobra, valor }) quando a empresa é financiador. */
   function registrarOcorrenciaCessao(orgId, opId, codigo) {
-    const o = db.get('orgs', orgId); if (!o) return;
-    const r = JSON.parse(JSON.stringify(E.reputacaoCessao(orgId)));
+    const o = db.get('orgs', orgId); if (!o) return null;
+    const r = JSON.parse(JSON.stringify(E.reputacaoCessao(orgId))); const t = now(); const tarifavel = o.kind === 'financiador';
     r.total += 1; r.porMotivo[codigo] = (r.porMotivo[codigo] || 0) + 1;
-    r.ultimas = [{ opId, codigo, ts: now() }].concat(r.ultimas).slice(0, 10);
+    r.ultimas = [{ opId, codigo, ts: t }].concat(r.ultimas).slice(0, 10);
+    r.eventos = (r.eventos || []).concat([{ opId, codigo, ts: t, tarifavel }]).filter((e) => e.ts > t - 365 * 86400000);
     db.patch('orgs', orgId, { reputacaoCessao: r });
+    if (!tarifavel) return null;
+    const esc = E.escadaDesistencia(orgId, t);
+    return { n: esc.ocorrencias, cobra: esc.ocorrencias > esc.isentas, isentas: esc.isentas, janelaDias: esc.janelaDias, pct: esc.pct };
   }
   /** Efeitos comuns de uma cessão que termina sem pagamento: títulos disponíveis, limite devolvido (a exposição só conta cessões vivas), titularidade revertida (liquid.js), ocorrência na reputação, trilha e avisos. */
   function liberarCessao(opId, { status, codigo, motivo, actor, classe }) {
@@ -517,23 +528,29 @@
     const fin = db.get('orgs', op.financiadorId); const finNome = fin ? (fin.fantasia || fin.nome) : 'Financiador';
     const rotulo = E.MOTIVOS_CESSAO[codigo]; const texto = motivo || rotulo;
     const lados = codigo === 'cessao_encerrada_mesa' || falta === 'nenhum' ? [] : codigo === 'cessao_desistencia_financiador' ? ['financiador'] : falta === 'ambos' ? ['cedente', 'financiador'] : [falta];
+    let escada = null;
     db.batch(() => {
       db.patch('operacoes', opId, { status, encerradaEm: t, motivo: texto, motivoEncerramento: codigo, faltavaAssinar: falta });
       op.tituloIds.forEach((id) => db.patch('titulos', id, { status: 'disponivel', operacaoId: null }));
       if (op.lanceVencedorId) db.patch('lances', op.lanceVencedorId, { status: 'encerrado' });
       if (op.contratoId) db.patch('contratos', op.contratoId, { status: 'cancelado', canceladoEm: t });
-      lados.forEach((lado) => registrarOcorrenciaCessao(lado === 'cedente' ? op.cedenteId : op.financiadorId, opId, codigo));
-      ledger.append({ ts: t, actor, acao: ACAO_CESSAO[codigo], entidade: { kind: 'operacao', id: opId }, classe,
-        resumo: `${rotulo} em ${opId}${codigo === 'cessao_sem_assinatura' ? `: faltou ${LADO_ROTULO[falta] || 'assinatura'} assinar até ${fmt.datetime(op.assinaturaLimite)}` : ''}${motivo && codigo !== 'cessao_sem_assinatura' ? `. Motivo: ${motivo}` : ''}. Títulos disponíveis, limite devolvido ao cedente, sem tarifa`,
-        detalhe: { codigo, faltavaAssinar: falta, ocorrenciaEm: lados.map((l) => (l === 'cedente' ? op.cedenteId : op.financiadorId)) } });
+      lados.forEach((lado) => { const r = registrarOcorrenciaCessao(lado === 'cedente' ? op.cedenteId : op.financiadorId, opId, codigo); if (lado === 'financiador') escada = r; });
+      /* G26: a partir da ocorrência fora da isenção, tarifa de % do líquido, lançada na fatura do mês (E.fecharMes) */
+      const tarifa = escada && escada.cobra ? { valor: r2(op.liquido * escada.pct / 100), pct: escada.pct, n: escada.n, isentas: escada.isentas, janelaDias: escada.janelaDias } : null;
+      if (tarifa) db.patch('operacoes', opId, { tarifaDesistencia: tarifa });
+      const tarifaTxt = tarifa ? `tarifa de ${fmt.brl(tarifa.valor)} (${fmt.pct(tarifa.pct, 2)} do líquido) na próxima fatura` : escada ? `sem tarifa (ocorrência ${escada.n} de ${escada.isentas} isentas em ${escada.janelaDias} dias)` : 'sem tarifa';
+      ledger.append({ ts: t, actor, acao: ACAO_CESSAO[codigo], entidade: { kind: 'operacao', id: opId }, classe: tarifa ? 'R3' : classe,
+        resumo: `${rotulo} em ${opId}${codigo === 'cessao_sem_assinatura' ? `: faltou ${LADO_ROTULO[falta] || 'assinatura'} assinar até ${fmt.datetime(op.assinaturaLimite)}` : ''}${motivo && codigo !== 'cessao_sem_assinatura' ? `. Motivo: ${motivo}` : ''}. Títulos disponíveis, limite devolvido ao cedente, ${tarifaTxt}`,
+        detalhe: { codigo, faltavaAssinar: falta, ocorrenciaEm: lados.map((l) => (l === 'cedente' ? op.cedenteId : op.financiadorId)), escada, tarifa } });
       const faltouTxt = falta === 'nenhum' ? '' : `Faltou ${LADO_ROTULO[falta]} assinar. `;
       const ced = { to: { orgId: op.cedenteId }, link: '/cedente/operacoes/' + opId }; const fn = { to: { orgId: op.financiadorId }, link: '/financiador/operacoes/' + opId };
+      const finTxt = tarifa ? `Tarifa de ${fmt.brl(tarifa.valor)}: esta foi a ocorrência ${tarifa.n} em ${tarifa.janelaDias} dias (${tarifa.isentas} são isentas). Entra como item na sua fatura do mês.` : escada ? `Ocorrência ${escada.n} em ${escada.janelaDias} dias, sem tarifa (${escada.isentas} são isentas). A partir da ${escada.isentas + 1}ª, a tarifa de ${fmt.pct(escada.pct, 2)} do líquido entra na fatura.` : '';
       if (codigo === 'cessao_sem_assinatura') {
         notify.send(Object.assign({ tipo: 'alerta', titulo: `Cessão de ${opId} expirou sem as duas assinaturas`, corpo: `${faltouTxt}Os títulos voltaram a ficar disponíveis e o limite foi devolvido.` }, ced));
-        notify.send(Object.assign({ tipo: 'alerta', titulo: `Cessão de ${opId} expirou sem as duas assinaturas`, corpo: `${faltouTxt}${lados.includes('financiador') ? 'A ocorrência ficou registrada na sua reputação na plataforma. Sem tarifa.' : 'A operação foi encerrada, sem tarifa.'}` }, fn));
+        notify.send(Object.assign({ tipo: 'alerta', titulo: `Cessão de ${opId} expirou sem as duas assinaturas`, corpo: `${faltouTxt}${lados.includes('financiador') ? 'A ocorrência ficou registrada na sua reputação na plataforma. ' + finTxt : 'A operação foi encerrada, sem tarifa.'}` }, fn));
       } else if (codigo === 'cessao_desistencia_financiador') {
         notify.send(Object.assign({ tipo: 'alerta', titulo: `${finNome} desistiu da cessão de ${opId}`, corpo: 'Os títulos voltaram a ficar disponíveis e o limite foi devolvido. Você pode publicar de novo.' }, ced));
-        notify.send(Object.assign({ tipo: 'info', titulo: `Desistência registrada em ${opId}`, corpo: 'Sem tarifa. A ocorrência fica na sua reputação na plataforma.' }, fn));
+        notify.send(Object.assign({ tipo: tarifa ? 'alerta' : 'info', titulo: `Desistência registrada em ${opId}`, corpo: `A ocorrência fica na sua reputação na plataforma. ${finTxt}` }, fn));
       } else {
         notify.send(Object.assign({ tipo: 'alerta', titulo: `A Mesa Cedy encerrou a cessão de ${opId}`, corpo: `Os títulos voltaram a ficar disponíveis e o limite foi devolvido. Motivo: ${texto}` }, ced));
         notify.send(Object.assign({ tipo: 'alerta', titulo: `A Mesa Cedy encerrou a cessão de ${opId}`, corpo: `Motivo: ${texto}` }, fn));
@@ -833,6 +850,32 @@
     return ok();
   };
 
+  /** G30: a Mesa reverte uma baixa direta feita por engano (motor ou humano). Títulos voltam a "disponivel", o crédito volta à Mesa Conciliadora em um caso novo e a sobra em Recurso Livre é desfeita (só se ainda não foi liberada). Motivo obrigatório, R3, permissão ops.conciliar. */
+  E.reverterPagoDireto = function (linhaId, { userId, motivo } = {}) {
+    const l = db.get('extrato', linhaId); const u = db.get('users', userId);
+    if (!l) return fail('Crédito não encontrado.');
+    const org = u && db.get('orgs', u.orgId); const papel = u && C.OPS_PAPEIS && C.OPS_PAPEIS[u.papel];
+    const pode = !!org && org.kind === 'cedy' && u.perfil !== 'leitor' && (['superadmin', 'admin'].includes(u.perfil) || (!!papel && (papel.perms.includes('*') || papel.perms.includes('ops.conciliar'))));
+    if (!pode) return fail('Só a Mesa com permissão de conciliação reverte uma baixa direta.', 'SEM_PERMISSAO');
+    const tits = (l.tituloIds || []).map((id) => db.get('titulos', id)).filter(Boolean);
+    if (l.regra !== 'direto' || !tits.length || tits.some((t) => t.status !== 'pago_direto' || t.pagoDiretoLinhaId !== l.id)) return fail('Este crédito não tem baixa direta a reverter.', 'ESTADO');
+    if ((l.matches || []).some((m) => m.natureza === 'recurso_livre') && l.liberadoEm) return fail('A sobra deste crédito já foi liberada como Recurso Livre do cedente: não dá para reverter a baixa sem antes tratar a sobra.', 'RECURSO_LIVRE_LIBERADO');
+    const texto = String(motivo || '').trim(); if (texto.length < 10) return fail('Informe o motivo da reversão (mínimo de 10 caracteres): ele fica na trilha.', 'MOTIVO');
+    const nums = tits.map((t) => t.numero).join(', '); const sobra = r2(C.sum((l.matches || []).filter((m) => m.natureza === 'recurso_livre'), (m) => m.valor));
+    let casoId = null;
+    db.batch(() => {
+      tits.forEach((t) => db.patch('titulos', t.id, { status: 'disponivel', pagoDiretoEm: null, pagoDiretoLinhaId: null }));
+      const caso = db.put('casosMesa', { id: C.uid('cm'), linhaId, cedenteId: l.orgId, tipo: 'direto', motivo: `Baixa direta revertida pela Mesa (${nums}): ${texto}`, abertoEm: now(), slaAte: now() + 24 * 3600e3, status: 'aberto', sugestao: null, valor: l.valor, revertidoDe: tits.map((t) => t.id) }); casoId = caso.id;
+      db.patch('extrato', linhaId, { status: 'pendente_mesa', matches: [], regra: null, tituloIds: null, casoId: caso.id, motivo: caso.motivo, baixaDiretaRevertidaEm: now() });
+      ledger.append({ actor: A.user(userId), acao: 'conciliacao.pago_direto_revertido', entidade: { kind: 'extrato', id: linhaId }, classe: 'R3',
+        resumo: `Mesa reverteu a baixa direta de ${nums} (crédito de ${fmt.brl(l.valor)}): títulos voltam a Disponível${sobra > 0.5 ? `, ${fmt.brl(sobra)} de Recurso Livre desfeitos` : ''} e o crédito volta à Mesa. Motivo: ${texto}`,
+        detalhe: { tituloIds: tits.map((t) => t.id), sobraDesfeita: sobra, motivo: texto, casoId: caso.id } });
+      notify.send({ to: { orgId: l.orgId }, tipo: 'alerta', titulo: `Baixa direta revertida: ${nums}`, corpo: `A Mesa reverteu a baixa. Os títulos voltaram a ficar disponíveis e o crédito de ${fmt.brl(l.valor)} está em análise na Mesa Conciliadora. Motivo: ${texto}`, link: '/cedente/conta' });
+      notify.send({ to: { role: 'ops' }, tipo: 'alerta', titulo: 'Crédito de volta à Mesa Conciliadora', corpo: `${fmt.brl(l.valor)} · baixa direta revertida.`, link: '/ops/conciliacao/' + caso.id });
+    });
+    return ok({ casoId });
+  };
+
   /** Recurso Livre passa a ser do cedente: sem retenção. */
   E.sacarRecursoLivre = (linhaId, userId) => { const l = db.get('extrato', linhaId); if (!l) return fail('Linha não encontrada'); db.patch('extrato', linhaId, { status: 'conciliado', liberadoEm: now() }); ledger.append({ actor: A.user(userId), acao: 'recurso_livre.liberado', entidade: { kind: 'extrato', id: linhaId }, resumo: 'Recurso Livre liberado para movimentação do cedente', classe: 'R2' }); return ok(); };
 
@@ -926,6 +969,7 @@
       // 7) premiação (decisões 8 e 9): apura as competências cujo mês terminou e vigia o prazo das contestações
       apurarCompetencias(t);
       vigiarContestacoes(t);
+      vigiarRetencaoKyc(t);
     });
   };
 
@@ -950,7 +994,7 @@
       const piso = (f.politica && f.politica.taxaMinima) || 1.2;
       const taxa = r2(base - (0.01 + Math.floor(Math.random() * 5) * 0.01));
       if (taxa < piso) return nao('ABAIXO_PISO', `A taxa de ${fmt.taxa(taxa)} em ${op.id} ficaria abaixo do piso de ${nome(f)} (${fmt.taxa(piso)}).`);
-      const r = E.darLance(op.id, f.id, taxa, { auto: isPersona, actor: A.motor(isPersona ? 'Política de crédito (lance automático)' : 'Mercado simulado') });
+      const r = E.darLance(op.id, f.id, taxa, { auto: isPersona, simulado: !isPersona, actor: A.motor(isPersona ? 'Política de crédito (lance automático)' : 'Mercado simulado') });
       return r.ok ? { ok: true, opId: op.id, finId: f.id, financiador: nome(f), taxaAm: taxa, aceiteAutomatico: !!r.aceiteAutomatico } : nao(r.codigo || 'RECUSADO', `${nome(f)} não pôde dar lance em ${op.id}: ${r.erro}`);
     };
     if (!forcar) {
@@ -971,6 +1015,12 @@
   };
 
   /* --------------------------- fechamento mensal ------------------------- */
+  /** Datas da competência de premiação: relatório no N-ésimo dia útil do mês seguinte, pagamento no dia D e fim da contestação (parâmetros de premiação, G35). */
+  E.datasPremiacao = function (y, m) {
+    const [py, pm] = m === 12 ? [y + 1, 1] : [y, m + 1];
+    const relatorioEm = cal.nthUtil(py, pm, E.par.get('premiacao.relatorioDiaUtil'));
+    return { relatorioEm, pagamentoEm: cal.toUtil(cal.spTs(py, pm, E.par.get('premiacao.pagamentoDia'), 12, 0)), contestavelAte: relatorioEm + E.par.get('premiacao.contestacaoDias') * 86400000 };
+  };
   /** Gera faturas de TS/Taxa de Acesso por financiador e premiações por originador para a competência 'AAAA-MM'. */
   E.fecharMes = function (comp, { userId } = {}) {
     const [y, m] = comp.split('-').map(Number);
@@ -987,9 +1037,12 @@
         const isento = lista.length >= 1;
         const taxaAcesso = (carencia || isento) ? 0 : cfg().taxaAcessoMensal;
         const tsTotal = r2(C.sum(lista, (o) => o.ts));
-        const total = r2(tsTotal + taxaAcesso);
-        if (!lista.length && taxaAcesso === 0) return;
-        db.put('faturas', { id: `FT-${comp}-${f.id.slice(-2)}`, finId: f.id, competencia: comp, itens: lista.map((o) => ({ opId: o.id, face: o.face, ts: o.ts, tsPct: o.tsPct, noPiso: o.tsNoPiso })), tsTotal, taxaAcesso, taxaAcessoMotivo: taxaAcesso ? 'cobrada' : carencia ? 'carência' : 'isenta (≥1 operação paga)', total, emitidaEm: fim, vencimento: cal.toUtil(fim + 10 * 86400000), status: total > 0 ? 'aberta' : 'isenta', boleto: '34191.' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0') + ' 1' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0') + ' 0' });
+        /* G26: tarifas de desistência (cessão encerrada pelo financiador fora da isenção) viram itens da fatura do mês */
+        const tarifas = db.where('operacoes', (o) => o.financiadorId === f.id && o.tarifaDesistencia && o.encerradaEm >= ini && o.encerradaEm < fim).map((o) => ({ opId: o.id, valor: o.tarifaDesistencia.valor, pct: o.tarifaDesistencia.pct, n: o.tarifaDesistencia.n, motivo: o.motivoEncerramento }));
+        const tarifaTotal = r2(C.sum(tarifas, (x) => x.valor));
+        const total = r2(tsTotal + taxaAcesso + tarifaTotal);
+        if (!lista.length && taxaAcesso === 0 && !tarifas.length) return;
+        db.put('faturas', { id: `FT-${comp}-${f.id.slice(-2)}`, finId: f.id, competencia: comp, itens: lista.map((o) => ({ opId: o.id, face: o.face, ts: o.ts, tsPct: o.tsPct, noPiso: o.tsNoPiso })), tsTotal, tarifas, tarifaTotal, taxaAcesso, taxaAcessoMotivo: taxaAcesso ? 'cobrada' : carencia ? 'carência' : 'isenta (≥1 operação paga)', total, emitidaEm: fim, vencimento: cal.toUtil(fim + 10 * 86400000), status: total > 0 ? 'aberta' : 'isenta', boleto: '34191.' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0') + ' 1' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0') + ' 0' });
         criadas.faturas++;
       });
       const porCed = C.groupBy(ops, (o) => o.cedenteId);
@@ -1002,7 +1055,7 @@
         const ativo = db.where('operacoes', (o) => o.cedenteId === cid && o.pagoEm && o.pagoEm >= fim - cfg().inatividadeDias * 86400000).length >= 1;
         const indic = dentro24 ? r2(base * cfg().premiacaoIndicacao) : 0; const gest = ativo ? r2(base * cfg().premiacaoGestao) : 0;
         const minimo = E.par.get('cfg.premiacaoMinima'); const tot = r2(indic + gest);
-        db.put('premiacoes', { id: C.uid('pm'), origId: ced.indicadoPor, cedenteId: cid, competencia: comp, baseTS: base, indicacao: indic, gestao: gest, total: tot, subId: E.splitSub(ced).subId, splitPct: E.splitSub(ced).splitPct, parteSub: r2((indic + gest) * E.splitSub(ced).splitPct / 100), parteOrig: r2((indic + gest) - r2((indic + gest) * E.splitSub(ced).splitPct / 100)), nOps: lista.length, status: tot > 0 && tot < minimo ? 'retido' : 'apurado', relatorioEm: cal.nthUtil(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 5), pagamentoEm: cal.toUtil(cal.spTs(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 20, 12, 0)), contestavelAte: cal.nthUtil(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 5) + 10 * 86400000 });
+        db.put('premiacoes', Object.assign({ id: C.uid('pm'), origId: ced.indicadoPor, cedenteId: cid, competencia: comp, baseTS: base, indicacao: indic, gestao: gest, total: tot, subId: E.splitSub(ced).subId, splitPct: E.splitSub(ced).splitPct, parteSub: r2((indic + gest) * E.splitSub(ced).splitPct / 100), parteOrig: r2((indic + gest) - r2((indic + gest) * E.splitSub(ced).splitPct / 100)), nOps: lista.length, status: tot > 0 && tot < minimo ? 'retido' : 'apurado' }, E.datasPremiacao(y, m)));
         criadas.premiacoes++;
         if (tot >= minimo && retencaoKycOrig(ced.indicadoPor)) notify.send({ to: { orgId: ced.indicadoPor }, tipo: 'alerta', titulo: `Premiação de ${comp} apurada, com pagamento retido`, corpo: `${fmt.brl(tot)} apurados. Retida até aprovação do cadastro (KYC): conclua o cadastro para receber.`, link: '/originador/premiacao' });
       });
@@ -1010,8 +1063,7 @@
       db.where('orgs', (o) => o.kind === 'originador' && o.status === 'ativo' && (o.ativoDesde || 0) < fim).forEach((o) => {
         if (db.where('premiacoes', (p) => p.origId === o.id && p.competencia === comp).length) return;
         if (!db.where('orgs', (c) => c.kind === 'cedente' && c.indicadoPor === o.id && c.ativoDesde && c.ativoDesde < fim).length) return;
-        const prox = m === 12 ? [y + 1, 1] : [y, m + 1];
-        db.put('premiacoes', { id: C.uid('pm'), origId: o.id, cedenteId: null, competencia: comp, baseTS: 0, indicacao: 0, gestao: 0, total: 0, subId: null, splitPct: 0, parteSub: 0, parteOrig: 0, nOps: 0, status: 'sem_movimento', relatorioEm: cal.nthUtil(prox[0], prox[1], 5), pagamentoEm: cal.toUtil(cal.spTs(prox[0], prox[1], 20, 12, 0)), contestavelAte: cal.nthUtil(prox[0], prox[1], 5) + 10 * 86400000 });
+        db.put('premiacoes', Object.assign({ id: C.uid('pm'), origId: o.id, cedenteId: null, competencia: comp, baseTS: 0, indicacao: 0, gestao: 0, total: 0, subId: null, splitPct: 0, parteSub: 0, parteOrig: 0, nOps: 0, status: 'sem_movimento' }, E.datasPremiacao(y, m)));
         criadas.zeradas = (criadas.zeradas || 0) + 1;
       });
       { const ap = Object.assign({}, cfg().apuracao || {}); if (!ap[comp]) { ap[comp] = now(); db.setCfg({ apuracao: ap }); } }
@@ -1039,10 +1091,49 @@
     if (!E.par.get('premiacao.retencaoKyc')) return false;
     const k = db.get('kyc', 'kyc-' + origId); return !k || k.status !== 'aprovado';
   }
-  /** null se a premiação pode ser paga; senão { codigo, motivo } (decisão 10: apura normalmente, mas retém o pagamento). */
-  E.premiacaoRetencao = function (p) {
-    if (!p || ['pago', 'sem_movimento'].includes(p.status) || !(p.total > 0)) return null;
-    return retencaoKycOrig(p.origId) ? { codigo: 'kyc', motivo: 'Retida até aprovação do cadastro (KYC) do originador' } : null;
+  /** Fim do prazo máximo da retenção (G34): fim da competência, ou a última decisão de manter, mais N dias (parâmetro). */
+  function retencaoPrazoAte(p) {
+    const [y, m] = p.competencia.split('-').map(Number);
+    return Math.max(cal.spTs(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1, 0, 0), p.retencaoRevisadaEm || 0) + E.par.get('premiacao.retencaoKycDiasMax') * 86400000;
+  }
+  /** null se a premiação pode ser paga; senão { codigo, motivo, ateEm, vencida }. Apura normalmente, mas retém o pagamento. Passado o prazo máximo a retenção continua e vira alerta à Mesa: só uma pessoa libera, mantém ou cancela (G34). */
+  E.premiacaoRetencao = function (p, t = now()) {
+    if (!p || ['pago', 'sem_movimento', 'cancelada'].includes(p.status) || !(p.total > 0) || p.retencaoLiberada) return null;
+    if (!retencaoKycOrig(p.origId)) return null;
+    const ateEm = retencaoPrazoAte(p);
+    return { codigo: 'kyc', motivo: 'Retida até aprovação do cadastro (KYC) do originador', ateEm, vencida: t > ateEm };
+  };
+  /** Premiações retidas por KYC cujo prazo máximo passou sem decisão da Mesa. */
+  E.premiacoesRetencaoVencida = (t = now()) => db.where('premiacoes', (p) => { const r = E.premiacaoRetencao(p, t); return !!r && r.vencida; });
+  /** A Mesa decide uma retenção por KYC: liberar (o pagamento segue o fluxo normal), manter com motivo (reinicia o prazo) ou cancelar. */
+  E.decidirRetencaoKyc = function (premiacaoId, { acao, motivo, userId } = {}) {
+    const p = db.get('premiacoes', premiacaoId); const u = db.get('users', userId);
+    if (!p) return fail('Premiação não encontrada.');
+    if (!u || u.orgId !== 'org-cedy' || u.perfil === 'leitor') return fail('Só a Mesa Cedy decide a retenção.', 'SEM_PERMISSAO');
+    if (!E.premiacaoRetencao(p)) return fail('Esta premiação não está retida por KYC.', 'ESTADO');
+    const texto = String(motivo || '').trim(); if (texto.length < 10) return fail('Informe o motivo (mínimo de 10 caracteres): ele fica na trilha.', 'MOTIVO');
+    if (!['liberar', 'manter', 'cancelar'].includes(acao)) return fail('Escolha liberar, manter ou cancelar.', 'ACAO');
+    const orig = db.get('orgs', p.origId); const nome = orig ? (orig.fantasia || orig.nome) : p.origId;
+    const ROT = { liberar: 'liberou a retenção', manter: 'manteve a retenção', cancelar: 'cancelou a premiação' };
+    db.batch(() => {
+      db.patch('premiacoes', premiacaoId, acao === 'liberar' ? { retencaoLiberada: true, retencaoAlertadaEm: null } : acao === 'manter' ? { retencaoRevisadaEm: now(), retencaoAlertadaEm: null } : { status: 'cancelada', canceladaEm: now(), motivoCancelamento: texto });
+      ledger.append({ actor: A.user(userId), acao: 'premiacao.retencao_' + acao, entidade: { kind: 'premiacao', id: premiacaoId }, resumo: `Mesa ${ROT[acao]} da premiação de ${nome} (${p.competencia}, ${fmt.brl(p.total)}): ${texto}`, classe: 'R2', detalhe: { motivo: texto, acao } });
+      notify.send({ to: { orgId: p.origId }, tipo: acao === 'liberar' ? 'sucesso' : 'alerta', titulo: acao === 'liberar' ? 'Retenção da premiação liberada' : acao === 'manter' ? 'Premiação segue retida' : 'Premiação cancelada', corpo: `${fmt.brl(p.total)} (${p.competencia}). ${texto}`, link: '/originador/premiacao' });
+    });
+    return ok();
+  };
+  /** KYC reprovado cancela as premiações ainda não pagas do originador, com trilha (G34). */
+  E.cancelarPremiacoesKycReprovado = function (origId, { userId } = {}) {
+    const lista = db.where('premiacoes', (p) => p.origId === origId && ['apurado', 'aprovado', 'retido', 'em_contestacao'].includes(p.status) && p.total > 0);
+    const orig = db.get('orgs', origId); const nome = orig ? (orig.fantasia || orig.nome) : origId;
+    db.batch(() => {
+      lista.forEach((p) => {
+        db.patch('premiacoes', p.id, { status: 'cancelada', canceladaEm: now(), motivoCancelamento: 'Cadastro (KYC) reprovado' });
+        ledger.append({ actor: userId ? A.user(userId) : A.motor('KYC reprovado'), acao: 'premiacao.cancelada_kyc', entidade: { kind: 'premiacao', id: p.id }, resumo: `Premiação de ${nome} (${p.competencia}, ${fmt.brl(p.total)}) cancelada: cadastro (KYC) reprovado`, classe: 'R2' });
+      });
+      if (lista.length) notify.send({ to: { orgId: origId }, tipo: 'alerta', titulo: 'Premiações canceladas por KYC reprovado', corpo: `${fmt.plural(lista.length, 'premiação cancelada', 'premiações canceladas')}: o cadastro foi reprovado.`, link: '/originador/premiacao' });
+    });
+    return ok({ canceladas: lista.length });
   };
   /** Fila "Devidas" da Mesa: apuradas cujo relatório já saiu e aguardam aprovação, e aprovadas cujo pagamento já venceu e aguardam pagamento. */
   E.premiacoesDevidas = function (t = now()) {
@@ -1121,6 +1212,16 @@
       notify.send({ to: { orgId: c.origId }, tipo: 'alerta', titulo: 'Sua contestação passou do prazo da Mesa', corpo: `A Mesa Cedy tinha até ${fmt.date(c.slaAte)} (${c.slaDiasUteis || E.par.get('premiacao.contestacaoSlaDiasUteis')} dias úteis) para responder e já foi alertada.`, link: '/originador/premiacao' });
     });
   }
+  /** G34: retenção por KYC que passou do prazo máximo sem decisão vira alerta à Mesa, uma vez; o dinheiro segue retido até uma pessoa decidir. */
+  function vigiarRetencaoKyc(t) {
+    if (C.seeding) return;
+    E.premiacoesRetencaoVencida(t).filter((p) => !p.retencaoAlertadaEm).forEach((p) => {
+      db.patch('premiacoes', p.id, { retencaoAlertadaEm: t });
+      const orig = db.get('orgs', p.origId); const nome = orig ? (orig.fantasia || orig.nome) : p.origId;
+      ledger.append({ ts: t, actor: A.sistema('Relógio'), acao: 'premiacao.retencao_vencida', entidade: { kind: 'premiacao', id: p.id }, resumo: `Premiação de ${nome} (${p.competencia}, ${fmt.brl(p.total)}) retida por KYC há mais de ${E.par.get('premiacao.retencaoKycDiasMax')} dias: aguarda decisão da Mesa`, classe: 'R2' });
+      notify.send({ to: { role: 'ops' }, tipo: 'erro', titulo: 'Premiação retida por KYC passou do prazo', corpo: `${nome} · ${p.competencia} · ${fmt.brl(p.total)}. Decida: liberar, manter com motivo ou cancelar.`, link: '/ops/faturamento?aba=premios' });
+    });
+  }
 
   /* ---------------------- IA (somente propõe; motor decide) -------------- */
   /** Sacado confirma ou contesta o título (programa Confia / lastro). */
@@ -1154,8 +1255,9 @@
     /**
      * Agente de Crédito do financiador: parecer sobre uma oportunidade; o lance só ocorre pelo motor/humano (decisão 12 C).
      * Duas taxas: `taxaJusta` (preço que o agente considera justo para o risco e o prazo) e `taxaParaLiderar` (melhor oferta atual menos o passo
-     * mínimo do leilão). `propostaExecutavel` só quando o fundo não lidera, a taxa para liderar respeita o piso da política e a política aceita
-     * o lance naquela taxa; a proposta usa sempre `taxaParaLiderar`, a mesma taxa máxima que E.darLance aceita (nunca LANCE_ALTO).
+     * mínimo do leilão). G43/G47: o agente nunca propõe abaixo do justo. `propostaExecutavel` só quando o fundo não lidera, a taxa para liderar é
+     * igual ou maior que a justa, respeita o piso da política e a política aceita o lance naquela taxa; a proposta usa `taxaParaLiderar`, a mesma taxa
+     * máxima que E.darLance aceita (nunca LANCE_ALTO). Para liderar abaixo do justo, a pessoa digita o lance: o parecer só informa as duas taxas.
      */
     parecer(op, finId) {
       const pol = E.checarPolitica(finId, op, null); const m = pol.metricas || E.metricasOp(op, 1.8);
@@ -1169,13 +1271,15 @@
       const lidera = !!melhor && melhor.finId === finId;
       const taxaParaLiderar = lidera ? null : melhor ? r2(melhor.taxaAm - passo) : taxaJusta;
       const abaixoPiso = taxaParaLiderar !== null && taxaParaLiderar < piso - 1e-9;
+      const abaixoDoJusto = taxaParaLiderar !== null && taxaParaLiderar < taxaJusta - 1e-9;
       const polProposta = taxaParaLiderar !== null && !abaixoPiso ? E.checarPolitica(finId, op, taxaParaLiderar) : pol;
-      const propostaExecutavel = !lidera && !abaixoPiso && taxaParaLiderar > 0 && polProposta.ok;
+      const propostaExecutavel = !lidera && !abaixoPiso && !abaixoDoJusto && taxaParaLiderar > 0 && polProposta.ok;
       const semProposta = lidera ? `Você já lidera esta operação a ${fmt.taxa(melhor.taxaAm)}: não há o que cobrir.`
         : abaixoPiso ? `Para liderar seria preciso ${fmt.taxa(taxaParaLiderar)}, abaixo do seu piso de ${fmt.taxa(piso)}: sem proposta.`
+        : abaixoDoJusto ? `Para liderar seria preciso ${fmt.taxa(taxaParaLiderar)}, abaixo do preço justo de ${fmt.taxa(taxaJusta)}: o agente não propõe abaixo do justo. Se quiser liderar assim, dê o lance você mesmo.`
         : !polProposta.ok ? `Fora da política: ${polProposta.motivos[0]}` : null;
       return { score, taxaJusta, taxaParaLiderar, lidera, propostaExecutavel, taxaProposta: propostaExecutavel ? taxaParaLiderar : null, semProposta,
-        abaixoDoJusto: !!taxaParaLiderar && taxaParaLiderar < taxaJusta - 1e-9, melhorTaxa: melhor ? melhor.taxaAm : null, piso, passo,
+        abaixoDoJusto, ajustavel: !lidera && taxaParaLiderar > 0 && polProposta.ok, melhorTaxa: melhor ? melhor.taxaAm : null, piso, passo,
         propostaId: `pc-${op.id}-${finId}-${melhor ? melhor.id : 'abertura'}`, geradaEm: melhor ? melhor.criadoEm : (op.publicadaEm || op.criadaEm),
         pior, politica: pol, politicaProposta: polProposta,
         racional: [...pol.aprovados.slice(0, 3), ...pol.motivos, `Pior rating entre sacados: ${pior} (nota informativa, segundo a sua política de provedor)`, op.regresso ? 'Operação com regresso reduz risco de crédito' : 'Sem regresso: risco do sacado integral',
@@ -1232,7 +1336,7 @@
       const quem = A.user(userId).nome; const ajustada = acao === 'ajustar' && taxaExec !== p.taxaParaLiderar;
       const estado = acao === 'rejeitar' ? 'rejeitada' : ajustada ? 'ajustada' : 'aprovada';
       const resumo = acao === 'rejeitar' ? `Proposta de lance em ${opId} rejeitada por ${quem}: ${String(motivo).trim()}`
-        : `Proposta de lance em ${opId} ${ajustada ? 'ajustada' : 'aprovada'} por ${quem}: lance de ${fmt.taxa(taxaExec)} (preço justo ${fmt.taxa(p.taxaJusta)}, para liderar ${fmt.taxa(p.taxaParaLiderar)})`;
+        : `Proposta de lance em ${opId} ${ajustada ? 'ajustada' : 'aprovada'} por ${quem}: lance de ${fmt.taxa(taxaExec)} (preço justo ${fmt.taxa(p.taxaJusta)}, para liderar ${fmt.taxa(p.taxaParaLiderar)})${taxaExec < p.taxaJusta - 1e-9 ? ': abaixo do preço justo, taxa digitada pela pessoa (o agente não propõe abaixo do justo)' : ''}`;
       db.batch(() => {
         db.put('propostas', { id: C.uid('pp'), agenteId: 'ag-credito', tipo: 'dar_lance', entidade: { kind: 'operacao', id: opId }, orgId: fin.id, propostaId: p.propostaId, geradaEm: p.geradaEm, resumo, evidencias: p.racional, confianca: p.confianca, classe: 'R2',
           status: acao === 'rejeitar' ? 'rejeitada' : 'aprovada', ajustada, motivo: acao === 'rejeitar' ? String(motivo).trim() : null, taxaJusta: p.taxaJusta, taxaParaLiderar: p.taxaParaLiderar, taxaProposta: p.taxaProposta, taxa: taxaExec, lanceId, ts: now(), nivelAgente: nivel, decididoPor: quem, decididoPorId: userId });
@@ -1353,7 +1457,7 @@
       obj[n].__leitura = true;
     });
   };
-  E.protegerLeitura(E, ['importarTitulos', 'decidirLote', 'criarOperacao', 'cancelarOperacao', 'darLance', 'retirarLance', 'aceitarLance', 'assinarContrato', 'registrarPagamento', 'resolverCaso', 'resolverCasoDireto', 'anexarComprovante', 'sacarRecursoLivre', 'acionarRegresso', 'pagarRecompra', 'confirmarSacado', 'fecharMes', 'solicitarAprovacao', 'decidirAprovacao', 'desistirCessao', 'encerrarCessao', 'abrirContestacaoPremio', 'assumirContestacao', 'pagarPremiacoes']);
+  E.protegerLeitura(E, ['importarTitulos', 'decidirLote', 'criarOperacao', 'cancelarOperacao', 'darLance', 'retirarLance', 'aceitarLance', 'assinarContrato', 'registrarPagamento', 'resolverCaso', 'resolverCasoDireto', 'reverterPagoDireto', 'anexarComprovante', 'sacarRecursoLivre', 'acionarRegresso', 'pagarRecompra', 'confirmarSacado', 'fecharMes', 'solicitarAprovacao', 'decidirAprovacao', 'desistirCessao', 'encerrarCessao', 'abrirContestacaoPremio', 'assumirContestacao', 'pagarPremiacoes', 'decidirRetencaoKyc', 'cancelarPremiacoesKycReprovado']);
   E.protegerLeitura(E, ['definirTeto']); E.protegerLeitura(E.ia.credito, ['decidir']);
 
   /* Relógio: expira "ver como" e solicitações vencidas */

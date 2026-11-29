@@ -36,11 +36,13 @@
     const pct = (v) => { const n = Math.round(v * 100) / 100; return fmt.pct(n, Number.isInteger(n) ? 0 : 2); };
     const indicacaoPct = g('premiacaoIndicacao'); const gestaoPct = g('premiacaoGestao');
     const janelaMeses = g('premiacaoJanelaMeses'); const inatividadeDias = g('inatividadeDias'); const minimo = g('premiacaoMinima');
+    const relatorioDiaUtil = E.par.get('premiacao.relatorioDiaUtil'); const contestacaoDias = E.par.get('premiacao.contestacaoDias'); const pagamentoDia = E.par.get('premiacao.pagamentoDia'); const retencaoKycDias = E.par.get('premiacao.retencaoKycDiasMax');
     return {
-      indicacaoPct, gestaoPct, janelaMeses, inatividadeDias, minimo,
+      indicacaoPct, gestaoPct, janelaMeses, inatividadeDias, minimo, relatorioDiaUtil, contestacaoDias, pagamentoDia, retencaoKycDias,
       indicacaoTxt: pct(indicacaoPct), gestaoTxt: pct(gestaoPct),
       janelaTxt: fmt.plural(janelaMeses, 'mês', 'meses'), inatividadeTxt: fmt.plural(inatividadeDias, 'dia', 'dias'),
       minimoTxt: fmt.brl(minimo, { round: Number.isInteger(minimo) }),
+      relatorioTxt: relatorioDiaUtil + 'º dia útil', contestacaoTxt: fmt.plural(contestacaoDias, 'dia', 'dias'), pagamentoTxt: 'dia ' + pagamentoDia, retencaoKycTxt: fmt.plural(retencaoKycDias, 'dia', 'dias'),
     };
   };
 
@@ -222,9 +224,9 @@
    * Só lê. `media` = desvio médio, em dias, entre o vencimento e o pagamento dos títulos pagos (liquidado e pago_direto); positivo é atraso, negativo
    * é adiantamento; null quando não há título pago (sem histórico). Os atrasos em aberto ficam à parte, fora da média: `vencidos` lista os títulos
    * a pagar com o vencimento passado (status vencido ou data vencida; título contestado pelo sacado não entra, como na visão do sacado), com os dias
-   * de atraso até `ts` (padrão: agora), e `graves` os que passam de `maxDias`. `bom` = média dentro de `maxDesvio` e nenhum vencido grave.
-   * Limites de E.par (sacado.bomPagadorDiasAtrasoMax e sacado.bomPagadorDesvioMedioMax). `texto` é o rótulo de exibição da média ('Sem histórico de pagamentos', 'X d de atraso', 'X d adiantado' ou 'No vencimento').
-   * Retorno: { nPagos, media, texto, vencidos, graves, maxDias, maxDesvio, desvioOk, bom }.
+   * de atraso até `ts` (padrão: agora), e `graves` os que passam de `maxDias`. `bom` = amostra mínima de pagos (G39), média dentro de `maxDesvio` e nenhum vencido grave.
+   * Limites de E.par (sacado.bomPagadorDiasAtrasoMax, sacado.bomPagadorDesvioMedioMax e sacado.bomPagadorAmostraMinima). `texto` é o rótulo de exibição da média ('Sem histórico de pagamentos', 'X d de atraso', 'X d adiantado' ou 'No vencimento'). O rating não usa a amostra mínima.
+   * Retorno: { nPagos, media, texto, vencidos, graves, maxDias, maxDesvio, amostraMin, amostraOk, desvioOk, bom }.
    */
   M.pontualidadeSacado = function (sacadoId, ts) {
     const ref = ts === undefined || ts === null ? now() : ts;
@@ -232,7 +234,7 @@
     const pagos = titulos.filter((t) => pagoEmTit(t));
     const media = pagos.length ? C.sum(pagos, (t) => cal.daysBetween(t.vencimento, pagoEmTit(t))) / pagos.length : null;
     const par = { sacadoId };
-    const maxDias = E.par.get('sacado.bomPagadorDiasAtrasoMax', par), maxDesvio = E.par.get('sacado.bomPagadorDesvioMedioMax', par);
+    const maxDias = E.par.get('sacado.bomPagadorDiasAtrasoMax', par), maxDesvio = E.par.get('sacado.bomPagadorDesvioMedioMax', par), amostraMin = E.par.get('sacado.bomPagadorAmostraMinima', par);
     const aceite = (t) => (t.lastro && t.lastro.aceiteSacado) || 'silencioso';
     const vencidos = titulos
       .filter((t) => ABERTO_PONTUAL.includes(t.status) && aceite(t) !== 'contestado' && (t.status === 'vencido' || E.tituloVencido(t, ref)))
@@ -240,7 +242,8 @@
     const graves = vencidos.filter((x) => x.dias > maxDias);
     const desvioOk = media !== null && media <= maxDesvio;
     const texto = media === null ? 'Sem histórico de pagamentos' : media > 0 ? `${fmt.num(media, 1)} d de atraso` : media < 0 ? `${fmt.num(-media, 1)} d adiantado` : 'No vencimento';
-    return { nPagos: pagos.length, media, texto, vencidos, graves, maxDias, maxDesvio, desvioOk, bom: desvioOk && !graves.length };
+    const amostraOk = pagos.length >= amostraMin;
+    return { nPagos: pagos.length, media, texto, vencidos, graves, maxDias, maxDesvio, amostraMin, amostraOk, desvioOk, bom: amostraOk && desvioOk && !graves.length };
   };
 
   /* ------------------------ Mesa Conciliadora x operação (FI-11) ------------------------ */

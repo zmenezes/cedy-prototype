@@ -1,8 +1,8 @@
 /* =========================================================================
    Cedy protótipo 0.1, Originador (Lumen Consultoria, Carlos Bastos).
    Carteira de indicados, convites com first-registration wins, premiação
-   (indicação por janela + gestão, parâmetros em E.met.regrasPremiacao) com contestação em 10 dias, e
-   relatórios mensais a partir do 5º dia útil.
+   (indicação por janela + gestão, parâmetros em E.met.regrasPremiacao) com contestação e pagamento
+   também parametrizados, e relatórios mensais no dia útil definido nos parâmetros de premiação.
    ========================================================================= */
 (function () {
   const C = window.Cedy; const { h, icon, fmt } = C; const ui = C.ui;
@@ -156,7 +156,7 @@
     const comps = []; { const t = cal.sp(now()); for (let i = 5; i >= 0; i--) { let m = t.m - i, y = t.y; while (m < 1) { m += 12; y--; } comps.push(y + '-' + String(m).padStart(2, '0')); } }
     const perComp = comps.map((c) => { const rows = myPremiacoes().filter((p) => p.competencia === c); return { c, ind: C.round2(C.sum(rows, (p) => p.indicacao)), gest: C.round2(C.sum(rows, (p) => p.gestao)) }; });
     const funnel = [['Convidado', 0, 'neutral'], ['Cadastrado', 0, 'blue'], ['KYC', 0, 'amber'], ['Ativo', 0, 'green'], ['Inativo', 0, 'red']];
-    const t = cal.sp(now()); const relDate = cal.nthUtil(t.m === 12 ? t.y + 1 : t.y, t.m === 12 ? 1 : t.m + 1, 5);
+    const t = cal.sp(now()); const relDate = cal.nthUtil(t.m === 12 ? t.y + 1 : t.y, t.m === 12 ? 1 : t.m + 1, R().relatorioDiaUtil);
     const best = indicatedOrgs().map((o) => ({ o, v: C.sum(paidOps(o.id), (x) => x.face) })).sort((a, b) => b.v - a.v)[0];
     return h('div.stack',
       ui.pageHeader({ eyebrow: 'Originador · Lumen Consultoria', title: `${saudacao()}, ${ctx.user.nome.split(' ')[0]}`, subtitle: 'Sua carteira de indicados, a premiação do mês e os próximos vencimentos de relatório.', actions: [ui.btn('Convidar empresa', { variant: 'primary', icon: 'user-plus', onclick: () => ctx.go('/originador/convites') })] }),
@@ -212,7 +212,7 @@
       h('div.grow', h('strong', indName(e)), h('div.small.muted', 'Cadastro em análise pelo KYC. Acompanhe para destravar a ativação.')),
       ui.btn('Ver', { size: 'sm', onclick: () => ctx.go('/originador/indicados/' + e.key) }))));
     items.push(h('div.list-item', h('span.tl-dot', { style: 'background:var(--surface-3);color:var(--ink-2)' }, icon('calendar-days', 14)),
-      h('div.grow', h('strong', 'Relatório mensal'), h('div.small.muted', `Sai em ${fmt.date(relDate)} (5º dia útil), faltam ${fmt.dur(relDate - now())}.`)),
+      h('div.grow', h('strong', 'Relatório mensal'), h('div.small.muted', `Sai em ${fmt.date(relDate)} (${R().relatorioTxt}), faltam ${fmt.dur(relDate - now())}.`)),
       ui.btn('Ver', { size: 'sm', onclick: () => ctx.go('/originador/relatorios') })));
     return items.length ? h('div.list', items) : ui.empty({ icon: 'circle-check', title: 'Tudo em dia', text: 'Nenhum item pedindo sua atenção agora.' });
   }
@@ -276,7 +276,7 @@
         })) : ui.empty({ icon: 'users', title: 'Sem indicados ainda', text: 'Convide uma empresa para começar.', action: ui.btn('Convidar empresa', { variant: 'primary', size: 'sm', icon: 'user-plus', onclick: () => ctx.go('/originador/convites') }) })),
       pend.length ? ui.callout({ tone: 'warn', title: `${fmt.plural(pend.length, 'Repasse devido', 'Repasses devidos')} (${fmt.brl(C.round2(C.sum(pend, (p) => p.parteSub || 0)))})`, text: 'A Cedy já pagou a premiação destas competências: a Lumen marca cada uma como repassada. Acompanhe em Minha comissão.' }) : (aguard.length || emContest.length) ? ui.callout({ tone: 'info', title: 'Sua comissão ainda não é devida', text: `${aguard.length ? `${fmt.plural(aguard.length, 'competência aguarda', 'competências aguardam')} o pagamento da Cedy (${fmt.brl(C.round2(C.sum(aguard, (p) => p.parteSub || 0)))}). ` : ''}${emContest.length ? `${fmt.plural(emContest.length, 'competência está', 'competências estão')} em contestação (${fmt.brl(C.round2(C.sum(emContest, (p) => p.parteSub || 0)))}), à parte.` : ''}` }) : null,
       ui.card({ title: 'Como é calculada', subtitle: 'Sem letras miúdas.' },
-        h('p.small', `De cada R$ 100 de premiação gerada pelos seus indicados, R$ ${s.splitPct} ficam com você e R$ ${100 - s.splitPct} com a Lumen. O percentual congela na apuração de cada competência: mudanças futuras não retroagem. A Cedy paga só a Lumen no dia 20 (mínimo de ${R().minimoTxt} no total da Lumen); o repasse a você é responsabilidade da Lumen [INFERÊNCIA].`)));
+        h('p.small', `De cada R$ 100 de premiação gerada pelos seus indicados, R$ ${s.splitPct} ficam com você e R$ ${100 - s.splitPct} com a Lumen. O percentual congela na apuração de cada competência: mudanças futuras não retroagem. A Cedy paga só a Lumen no ${R().pagamentoTxt} (mínimo de ${R().minimoTxt} no total da Lumen); o repasse a você é responsabilidade da Lumen [INFERÊNCIA].`)));
   }
   /* --------------------------- carteira de indicados ----------------------- */
   const STFILTER = [['todas', 'Todas'], ['convidado', 'Convidados'], ['cadastrado', 'Cadastrados'], ['kyc', 'KYC'], ['ativo', 'Ativos'], ['inativo', 'Inativos'], ['recusado', 'Recusados']];
@@ -595,7 +595,7 @@
     const dz = ui.dropzone({ label: 'Anexar evidência (opcional)', hint: 'Extrato, planilha ou print. Fica anexado à contestação.', onFiles: (f) => { files = f; ui.toast('Anexo recebido', { type: 'success', text: f.map((x) => x.name).join(', ') }); } });
     const m = ui.modal({ title: 'Contestar premiação', subtitle: `${fmt.monthLong(p.competencia)} · ${ced ? ced.fantasia : ''} · ${fmt.brl(p.total)}`, icon: 'flag', size: 'md',
       body: h('div.stack.tight',
-        ui.callout({ tone: 'warn', title: `Prazo até ${fmt.date(p.contestavelAte)}`, text: `Contestação em até 10 dias após o relatório (${fmt.date(p.relatorioEm)}). Depois disso o valor é fechado para pagamento. A Mesa Cedy responde em até ${E.par.get('premiacao.contestacaoSlaDiasUteis')} dias úteis da abertura.` }),
+        ui.callout({ tone: 'warn', title: `Prazo até ${fmt.date(p.contestavelAte)}`, text: `Contestação em até ${R().contestacaoTxt} após o relatório (${fmt.date(p.relatorioEm)}). Depois disso o valor é fechado para pagamento. A Mesa Cedy responde em até ${E.par.get('premiacao.contestacaoSlaDiasUteis')} dias úteis da abertura.` }),
         motivoF, detF, dz),
       footer: (api) => [ui.btn('Voltar', { variant: 'ghost', onclick: () => api.close(false) }), ui.btn('Enviar contestação', { variant: 'primary', icon: 'send', onclick: () => {
         if (!detI.value.trim()) { detF.setError('Descreva a divergência para a Mesa analisar.'); return; }
@@ -615,7 +615,7 @@
       body: h('div.stack',
         ui.kv([[`Indicação (${R().indicacaoTxt})`, fmt.brl(p.indicacao)], [`Gestão (${R().gestaoTxt})`, fmt.brl(p.gestao)], ['Total', fmt.brl(p.total)], ['Parte do sub' + (p.subId ? ` (${subNameOf(p.subId)} · ${p.splitPct || 0}%)` : ''), p.parteSub ? '−' + fmt.brl(p.parteSub) : '—'], ['Líquido da Lumen', h('strong', fmt.brl(liquidoOf(p)))], ['Status', ui.status('premio', p.status)], ['Relatório em', fmt.date(p.relatorioEm)], ['Pagamento em', fmt.date(p.pagamentoEm)], ['Contestável até', fmt.date(p.contestavelAte)]]),
         ct && ct.status === 'em_analise' ? ui.callout({ tone: ct.slaAte && now() > ct.slaAte ? 'error' : 'warn', title: ct.slaAte && now() > ct.slaAte ? 'Em contestação, prazo da Mesa vencido' : 'Em contestação', text: `${ct.motivo} (aberta em ${fmt.date(ct.abertaEm)}). O pagamento desta linha está suspenso até a Mesa decidir.${ct.slaAte ? ` A Mesa responde até ${fmt.date(ct.slaAte)}${ct.slaDiasUteis ? ` (${ct.slaDiasUteis} dias úteis)` : ''}${ct.responsavelId ? '; já tem responsável' : '; ainda sem responsável'}.` : ''}` }) : null,
-        E.premiacaoRetencao(p) ? ui.callout({ tone: 'warn', icon: 'lock', title: 'Retida até aprovação do cadastro', text: 'A premiação foi apurada normalmente, mas o pagamento fica retido enquanto o cadastro (KYC) da Lumen não for aprovado pela Mesa. Assim que aprovar, o pagamento segue o fluxo normal.' }) : null,
+        E.premiacaoRetencao(p) ? (() => { const rt = E.premiacaoRetencao(p); return ui.callout({ tone: rt.vencida ? 'error' : 'warn', icon: 'lock', title: rt.vencida ? 'Retida: prazo de análise vencido' : 'Retida até aprovação do cadastro', text: `A premiação foi apurada normalmente, mas o pagamento fica retido enquanto o cadastro (KYC) da Lumen não for aprovado pela Mesa. Assim que aprovar, o pagamento segue o fluxo normal. A Mesa tem até ${fmt.date(rt.ateEm)} (${R().retencaoKycTxt} após o fim da competência) para decidir; passado o prazo, a premiação continua retida até uma pessoa decidir. Se o cadastro for reprovado, a premiação é cancelada.` }); })() : null,
         ops.length > p.nOps && contestWindow(p) ? ui.callout({ tone: 'info', title: 'Há operações pagas fora da base', text: `O relatório considerou ${fmt.plural(p.nOps, 'operação', 'operações')}, mas o indicado tem ${ops.length} pagas na competência. Se faltou alguma, conteste a premiação.` }) : null,
         h('div.stack.tight', h('h3', 'Operações da competência'), h('p.small.muted', 'Cada linha mostra a TS que compôs a base.')),
         ui.table({ rows: ops, rowKey: (o) => o.id, empty: ui.empty({ icon: 'repeat', title: 'Sem operações', text: 'Nenhuma operação paga deste indicado nesta competência.' }), columns: [
@@ -656,7 +656,7 @@
         ui.kpi({ label: `Pago em ${ty} (líquido)`, value: Math.round(pagoAno), fmt: 'brl', icon: 'circle-check', tone: 'green' }),
         ui.kpi({ label: `Retido (mín. ${R().minimoTxt})`, value: Math.round(retido), fmt: 'brl', icon: 'pause', hint: 'Sobre o total da Lumen; acumula para o próximo mês' }),
         ui.kpi({ label: 'Retida até aprovar o cadastro', value: Math.round(retidoKyc), fmt: 'brl', icon: 'lock', tone: retidoKyc ? 'amber' : 'green', hint: retidoKyc ? 'Pagamento retido (KYC não aprovado)' : 'Nada retido por cadastro' })),
-      estRows.length ? ui.card({ class: 'orig-flat', title: `Em apuração · ${fmt.monthLong(comp)}`, subtitle: `Estimativa de ${fmt.brl(estTot)} sobre a TS paga até aqui. Entra no relatório do 5º dia útil do próximo mês.` },
+      estRows.length ? ui.card({ class: 'orig-flat', title: `Em apuração · ${fmt.monthLong(comp)}`, subtitle: `Estimativa de ${fmt.brl(estTot)} sobre a TS paga até aqui. Entra no relatório do ${R().relatorioTxt} do próximo mês.` },
         ui.table({ rows: estRows, rowKey: (r) => r.org.id, columns: [
           { key: 'org', label: 'Indicado', mobile: 'primary', render: (r) => h('strong', r.org.fantasia) },
           { key: 'base', label: 'Base TS', align: 'right', mobile: 'hide', render: (r) => h('span.num', fmt.brl(r.base)) },
@@ -683,7 +683,7 @@
           ] });
         })),
       h('div.grid.g-2-1',
-        ui.card({ title: 'Regras da premiação', subtitle: `Relatório no 5º dia útil, contestação em 10 dias, pagamento no dia 20 do mês seguinte e mínimo de ${R().minimoTxt}. Janelas ao vivo da sua carteira.` },
+        ui.card({ title: 'Regras da premiação', subtitle: `Relatório no ${R().relatorioTxt}, contestação em ${R().contestacaoTxt}, pagamento no ${R().pagamentoTxt} do mês seguinte e mínimo de ${R().minimoTxt}. Janelas ao vivo da sua carteira.` },
           ui.live(['operacoes', 'orgs'], () => h('div.list', indicatedOrgs().map((o) => {
             const fp = firstPaidOp(o.id); const lp = lastPaidTs(o.id);
             const jan = janelaMeses({ org: o });
@@ -722,14 +722,14 @@
     const aguardTot = C.round2(C.sum(prem.filter((p) => repasseOf(p) === 'aguardando'), (p) => p.parteSub || 0));
     const contestTot = C.round2(C.sum(prem.filter((p) => repasseOf(p) === 'em_contestacao'), (p) => p.parteSub || 0));
     const t = cal.sp(now());
-    const prox20 = t.d < 20 ? cal.spTs(t.y, t.m, 20, 12, 0) : cal.spTs(t.m === 12 ? t.y + 1 : t.y, t.m === 12 ? 1 : t.m + 1, 20, 12, 0);
+    const proxPag = t.d < R().pagamentoDia ? cal.spTs(t.y, t.m, R().pagamentoDia, 12, 0) : cal.spTs(t.m === 12 ? t.y + 1 : t.y, t.m === 12 ? 1 : t.m + 1, R().pagamentoDia, 12, 0);
     return h('div.stack',
-      ui.pageHeader({ eyebrow: 'Subparceiro · ' + s.nome, title: 'Minha comissão', subtitle: `${s.splitPct}% da premiação dos seus indicados, congelada por competência. O repasse é marcado pela Lumen após o pagamento da Cedy no dia 20.`, actions: [ui.btn('Falar com meu originador', { variant: 'secondary', icon: 'send', onclick: falarComOriginador })] }),
+      ui.pageHeader({ eyebrow: 'Subparceiro · ' + s.nome, title: 'Minha comissão', subtitle: `${s.splitPct}% da premiação dos seus indicados, congelada por competência. O repasse é marcado pela Lumen após o pagamento da Cedy no ${R().pagamentoTxt}.`, actions: [ui.btn('Falar com meu originador', { variant: 'secondary', icon: 'send', onclick: falarComOriginador })] }),
       h('div.grid.g4.keep2',
         ui.kpi({ label: 'Comissão estimada do mês', value: Math.round(parteMes), fmt: 'brl', icon: 'hand-coins', tone: 'amber', hint: `${fmt.monthLong(comp)} · split ${s.splitPct}% · até a apuração` }),
         ui.kpi({ label: 'Comissão acumulada', value: Math.round(total), fmt: 'brl', icon: 'award', hint: `${fmt.plural(prem.length, 'competência', 'competências')} apuradas` }),
         ui.kpi({ label: 'Repasse devido', display: fmt.brl(C.round2(pendTot)), icon: 'flag', tone: pend.length ? 'amber' : 'green', hint: pend.length ? `${fmt.plural(pend.length, 'competência devida', 'competências devidas')}: a Cedy já pagou` : (aguardTot || contestTot) ? `Ainda não devido: ${aguardTot ? fmt.brl(aguardTot) + ' aguardam a Cedy' : ''}${aguardTot && contestTot ? ' · ' : ''}${contestTot ? fmt.brl(contestTot) + ' em contestação' : ''}` : 'Tudo repassado' }),
-        ui.kpi({ label: 'Próximo pagamento Cedy', value: 'dia 20', icon: 'calendar-days', hint: fmt.date(prox20) })),
+        ui.kpi({ label: 'Próximo pagamento Cedy', value: R().pagamentoTxt, icon: 'calendar-days', hint: fmt.date(proxPag) })),
       ui.card({ class: 'orig-flat', title: 'Extrato por competência', subtitle: 'Toque numa linha para ver o demonstrativo da competência.' },
         prem.length ? ui.table({ rows: prem, rowKey: (p) => p.id, onRowClick: (p) => subDemoDrawer(p, s), columns: [
           { key: 'competencia', label: 'Competência', mobile: 'primary', render: (p) => h('div', h('strong.nowrap', fmt.monthLong(p.competencia)), h('div.small.muted', (db.get('orgs', p.cedenteId) || {}).fantasia || '')) },
@@ -741,7 +741,7 @@
       ui.card({ title: 'Como é calculada', subtitle: 'Sem letras miúdas.' },
         h('div.stack.tight',
           h('p.small', `De cada R$ 100 de premiação gerada pelos seus indicados, R$ ${s.splitPct} ficam com você. O percentual congela na apuração de cada competência (coluna Split): mudanças futuras nunca retroagem.`),
-          h('p.small', `A Cedy paga só a Lumen no dia 20 (mínimo de ${R().minimoTxt} no total da Lumen). O repasse a você é responsabilidade da Lumen [INFERÊNCIA]: cada competência muda para Repassado quando a Lumen confirma. Dúvidas? Fale com seu originador.`),
+          h('p.small', `A Cedy paga só a Lumen no ${R().pagamentoTxt} (mínimo de ${R().minimoTxt} no total da Lumen). O repasse a você é responsabilidade da Lumen [INFERÊNCIA]: cada competência muda para Repassado quando a Lumen confirma. Dúvidas? Fale com seu originador.`),
           h('div.row', ui.btn('Falar com meu originador', { variant: 'secondary', size: 'sm', icon: 'send', onclick: falarComOriginador })))));
   }
   /* -------------------------------- relatórios ------------------------------- */
@@ -815,13 +815,13 @@
     indicatedOrgs().forEach((o) => { const fp = firstPaidOp(o.id); if (!fp) return; const c = compOf(fp.pagoEm); cohort[c] = cohort[c] || { n: 0, vol: 0 }; cohort[c].n++; cohort[c].vol = C.round2(cohort[c].vol + C.sum(paidOps(o.id), (x) => x.face)); });
     const cats = Object.keys(cohort).sort();
     return h('div.stack',
-      ui.pageHeader({ eyebrow: 'Originador', title: 'Relatórios mensais', subtitle: 'O relatório de cada competência sai no 5º dia útil do mês seguinte. Antes disso, a competência atual fica bloqueada com a data de liberação.' }),
+      ui.pageHeader({ eyebrow: 'Originador', title: 'Relatórios mensais', subtitle: `O relatório de cada competência sai no ${R().relatorioTxt} do mês seguinte. Antes disso, a competência atual fica bloqueada com a data de liberação.` }),
       ui.card({ title: 'Competências', subtitle: 'Toque em um mês liberado para ver o demonstrativo, baixar CSV ou imprimir.' },
         h('div.list', reps.map((r) => {
           const locked = now() < r.relEm;
           return h(locked ? 'div' : 'button', { type: locked ? undefined : 'button', class: ['list-item', !locked && 'clickable'], onclick: locked ? null : () => openReport(r) },
             h('span.tl-dot', { style: locked ? 'background:var(--surface-3);color:var(--ink-3)' : 'background:var(--green-tint);color:var(--green-ink)' }, icon(locked ? 'lock' : 'file-text', 14)),
-            h('div.grow', h('strong', fmt.monthLong(r.comp)), h('div.small.muted', locked ? `Disponível em ${fmt.date(r.relEm)} (5º dia útil)` : `${fmt.plural(r.prem.length, 'linha', 'linhas')} · líquido ${fmt.brl(C.round2(C.sum(r.prem, liquidoOf)))}`)),
+            h('div.grow', h('strong', fmt.monthLong(r.comp)), h('div.small.muted', locked ? `Disponível em ${fmt.date(r.relEm)} (${R().relatorioTxt})` : `${fmt.plural(r.prem.length, 'linha', 'linhas')} · líquido ${fmt.brl(C.round2(C.sum(r.prem, liquidoOf)))}`)),
             locked ? h('span.small.muted', 'em apuração') : icon('chevron-right', 16));
         }))),
       h('div.grid.g2',

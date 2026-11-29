@@ -344,7 +344,7 @@
     }
     if (/janela|\d+ meses/.test(n)) {
       const rg = E.met.regrasPremiacao();
-      return say(`A janela é de ${rg.janelaTxt} desde a 1ª operação paga de cada indicado: ${rg.indicacaoTxt} da TS como indicação + ${rg.gestaoTxt} como gestão (cedente ativo = 1 operação em ${rg.inatividadeTxt}). Relatório no 5º dia útil, contestação em 10 dias, pagamento dia 20 do mês seguinte, mínimo de ${rg.minimoTxt}.`, [{ label: 'Ver premiação', route: '/originador/premiacao' }]);
+      return say(`A janela é de ${rg.janelaTxt} desde a 1ª operação paga de cada indicado: ${rg.indicacaoTxt} da TS como indicação + ${rg.gestaoTxt} como gestão (cedente ativo = 1 operação em ${rg.inatividadeTxt}). Relatório no ${rg.relatorioTxt}, contestação em ${rg.contestacaoTxt}, pagamento no ${rg.pagamentoTxt} do mês seguinte, mínimo de ${rg.minimoTxt}.`, [{ label: 'Ver premiação', route: '/originador/premiacao' }]);
     }
     return null;
   }
@@ -427,7 +427,7 @@
     if (/backup|rpo|restaur/.test(n)) {
       const ok = db.all('backups').filter((b) => ['ok', 'verificado'].includes(b.status)).sort((a, b) => b.ts - a.ts)[0];
       if (!ok) return say('Não há backup íntegro registrado.', [{ label: 'Ver backups', route: '/super/backups' }]);
-      return say(`O último backup íntegro é de ${fmt.datetime(ok.ts)} (${fmt.rel(ok.ts)}, ${ok.tipo}). A meta de RPO é de 8 h.`, [{ label: 'Ver backups', primary: true, route: '/super/backups' }]);
+      return say(`O último backup íntegro é de ${fmt.datetime(ok.ts)} (${fmt.relSimples(ok.ts)}, ${ok.tipo}). A meta de RPO é de 8 h.`, [{ label: 'Ver backups', primary: true, route: '/super/backups' }]);
     }
     if (/lgpd|titular|privacidade/.test(n)) {
       const ab = db.where('titulares', (x) => ['recebida', 'em_analise'].includes(x.status)).sort((a, b) => a.prazoAte - b.prazoAte);

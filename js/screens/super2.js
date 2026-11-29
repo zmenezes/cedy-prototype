@@ -422,7 +422,7 @@
       const taxa = m30.length ? m30.filter((b) => ['ok', 'verificado'].includes(b.status)).length / m30.length * 100 : 100;
       const rc = db.cfg().retencao || {};
       kpis.append(ui.grid(3,
-        ui.kpi({ label: 'Último backup', value: 1, display: last ? fmt.rel(last.ts) : '—', icon: 'database-backup', hint: last ? fmt.datetime(last.ts) + ' · ' + last.tipo : 'Sem cópias' }),
+        ui.kpi({ label: 'Último backup', value: 1, display: last ? fmt.relSimples(last.ts) : '—', icon: 'database-backup', hint: last ? fmt.datetime(last.ts) + ' · ' + last.tipo : 'Sem cópias' }),
         ui.kpi({ label: 'RPO atual', value: rpoH === null ? 0 : rpoH, display: rpoH === null ? '—' : fmt.dur(now() - last.ts), icon: 'timer', tone: rpoH !== null && rpoH > 8 ? 'red' : 'green', hint: 'Meta: 8 h' }),
         ui.kpi({ label: 'RTO de referência', value: 12, display: '12 h', icon: 'history', hint: 'Meta da plataforma' }),
         ui.kpi({ label: 'Taxa de sucesso (30 dias)', value: taxa, fmt: 'pct', icon: 'circle-check', tone: taxa >= 95 ? 'green' : 'amber', hint: m30.length + ' execuções' }),

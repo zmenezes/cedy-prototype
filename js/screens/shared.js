@@ -749,7 +749,7 @@
       ['Como a LGPD é tratada?', 'Dados pessoais servem só para KYC, crédito e conciliação. Você pode pedir exportação ou exclusão pelo canal Falar com a Mesa. Compartilhamos o mínimo com cada contraparte (anonimato até o aceite).'],
     ];
     if (role === 'financiador') base.splice(4, 0, ['Como o motor avalia a minha política?', 'Cada lance é checado contra ticket, prazo, rating mínimo, setores e limites por cedente e sacado. O rating vem do provedor que você escolheu (Cedy ou o seu próprio) e da regra de consolidação, e a nota usada fica registrada na trilha. É informativo, não é garantia. Fora da política, o lance é recusado com o motivo. Dá para automatizar com lance automático dentro da política.']);
-    if (role === 'originador') { const rg = E.met.regrasPremiacao(); base.push(['Como ganho premiação?', `${rg.indicacaoTxt} da TS das suas indicadas por ${rg.janelaTxt} desde a 1ª operação paga, mais ${rg.gestaoTxt} de gestão enquanto a cedente estiver ativa (1 operação em ${rg.inatividadeTxt}). Relatório no 5º dia útil, pagamento no dia 20 do mês seguinte, mínimo de ${rg.minimoTxt}.`]); }
+    if (role === 'originador') { const rg = E.met.regrasPremiacao(); base.push(['Como ganho premiação?', `${rg.indicacaoTxt} da TS das suas indicadas por ${rg.janelaTxt} desde a 1ª operação paga, mais ${rg.gestaoTxt} de gestão enquanto a cedente estiver ativa (1 operação em ${rg.inatividadeTxt}). Relatório no ${rg.relatorioTxt}, contestação em ${rg.contestacaoTxt}, pagamento no ${rg.pagamentoTxt} do mês seguinte, mínimo de ${rg.minimoTxt}.`]); }
     if (role === 'sacado') base.push(['Por que confirmam os meus títulos?', 'Em programas com confirmação (como o Confia), a sua confirmação libera o título para leilão. Confirmar é rápido e evita travar o fornecedor. Contestar abre análise da Mesa.'], ['Vejo a minha classificação?', 'Por padrão a Cedy não exibe a classificação informativa ao sacado. Em Fornecedores, "Minha classificação" permite pedir a revisão por uma pessoa da Cedy.']);
     if (role === 'ops') base.push(['Quais são os SLAs da Mesa?', 'Validação de lote em 6h (24h na primeira operação), janela das 8h às 18h em dias úteis. Mesa Conciliadora: 24h (48h em empate). Cadastro: análise em até 1 dia útil.'], ['A Mesa pode decidir sozinha?', 'Só por faixa de risco e depois de solicitação com dois Superadmins. O padrão do piloto é a pessoa decidir sempre; sombra e assistido medem a concordância e o autônomo tem amostragem humana.']);
     return base;
@@ -834,9 +834,13 @@
       } })] });
     return m.promise.then((v) => !!v);
   };
-  /** Financiador vencedor desiste antes do prazo e antes de assinar. Sem tarifa. */
+  /** Financiador vencedor desiste antes do prazo e antes de assinar. A ocorrência entra na escada de tarifa (G26): isenta até o limite da janela, depois % do líquido na fatura do mês. */
   cessaoUI.desistir = async function (opId) {
-    if (!await ui.confirm({ title: `Desistir de ${opId}?`, text: 'Você deixa a cessão sem assinar. Os títulos voltam ao cedente e o limite dele é devolvido. Não há cobrança de tarifa, mas a ocorrência fica na sua reputação na plataforma.', tone: 'danger', confirmLabel: 'Desistir da cessão' })) return false;
+    const op = C.store.db.get('operacoes', opId); const esc = op ? E.escadaDesistencia(op.financiadorId) : null;
+    const tarifaTxt = !esc ? 'A ocorrência fica na sua reputação na plataforma.' : esc.cobraProxima
+      ? `Esta é a ocorrência ${esc.ocorrencias + 1} em ${esc.janelaDias} dias (${esc.isentas} são isentas): cobra tarifa de ${fmt.brl(C.round2(op.liquido * esc.pct / 100))} (${fmt.pct(esc.pct, 2)} do líquido), lançada na sua fatura do mês. A ocorrência também fica na sua reputação.`
+      : `Esta é a ocorrência ${esc.ocorrencias + 1} em ${esc.janelaDias} dias e ${esc.isentas} são isentas: sem tarifa agora. A ocorrência fica na sua reputação na plataforma.`;
+    if (!await ui.confirm({ title: `Desistir de ${opId}?`, text: `Você deixa a cessão sem assinar. Os títulos voltam ao cedente e o limite dele é devolvido. ${tarifaTxt}`, tone: 'danger', confirmLabel: 'Desistir da cessão' })) return false;
     const r = E.desistirCessao(opId, { userId: session.get().userId });
     if (!r.ok) { ui.toast('Não foi possível desistir', { type: 'error', text: r.erro }); return false; }
     // o aviso da desistência chega pelas notificações (toast e caixa de entrada) da própria empresa

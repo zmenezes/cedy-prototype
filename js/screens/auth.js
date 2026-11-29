@@ -350,12 +350,21 @@
     const tipoSel = ui.select({ placeholder: 'Escolha o tipo de veículo', aria: 'Tipo de veículo', value: W.tipoVeiculo || undefined, options: TIPOS_VEICULO });
     const tipoF = ui.field({ label: 'Tipo de veículo', required: true }, tipoSel);
     const admIn = ui.input({ placeholder: 'Nome do administrador fiduciário', value: W.administrador });
-    const admF = ui.field({ label: 'Administrador', required: true, hint: 'Obrigatório para FIDC. Nos demais tipos, informe se houver.' }, admIn);
+    const admF = ui.field({ label: 'Administrador', required: true, hint: 'Obrigatório para FIDC.' }, admIn);
     const gestIn = ui.input({ placeholder: 'Nome da gestora', value: W.gestor });
-    const gestF = ui.field({ label: 'Gestor', required: true, hint: 'Obrigatório para FIDC. Nos demais tipos, informe se houver.' }, gestIn);
+    const gestF = ui.field({ label: 'Gestor', required: true, hint: 'Obrigatório para FIDC.' }, gestIn);
     const regIn = ui.input({ placeholder: 'Link do regulamento ou número do registro', value: W.regulamento });
-    const regF = ui.field({ label: 'Regulamento ou registro', required: true, hint: 'Regulamento do fundo, ou registro no órgão regulador (CVM, Banco Central). O arquivo segue na etapa de documentos.' }, regIn);
+    const regF = ui.field({ label: 'Regulamento ou registro', required: true, hint: 'O arquivo segue na etapa de documentos.' }, regIn);
     const exigeAdmGest = () => tipoSel.value === 'fidc';
+    /* G40: FIDC exige administrador e gestor; factoring, ESC e banco exigem só o registro. Os campos do FIDC somem nos demais tipos. */
+    const REG_POR_TIPO = { fidc: ['Regulamento do fundo', 'Link do regulamento ou registro do fundo na CVM', 'Regulamento do fundo e registro na CVM.'], factoring: ['Registro da factoring', 'Número do registro da factoring', 'Registro da empresa (ex.: Junta Comercial). Sem administrador nem gestor.'], banco: ['Autorização do Banco Central', 'Número da autorização ou do registro', 'Autorização de funcionamento do Banco Central. Sem administrador nem gestor.'], esc: ['Registro da ESC', 'Número do registro da ESC', 'Registro da Empresa Simples de Crédito. Sem administrador nem gestor.'] };
+    const admGrid = ui.grid(2, admF, gestF);
+    function sincTipo() {
+      const r = REG_POR_TIPO[tipoSel.value] || ['Regulamento ou registro', 'Link do regulamento ou número do registro', 'Regulamento do fundo, ou registro no órgão regulador (CVM, Banco Central). O arquivo segue na etapa de documentos.'];
+      regF.querySelector('.field-label').firstChild.textContent = r[0]; regIn.input.placeholder = r[1]; regF.querySelector('.field-hint').textContent = r[2];
+      admGrid.style.display = exigeAdmGest() ? '' : 'none';
+    }
+    tipoSel.addEventListener('change', sincTipo); sincTipo();
     const rc = h('div');
     /* cada campo: [field, controle, validador (true = ok), mensagem]. Erro só some quando o campo está válido, inclusive após preenchimento programático (busca na Receita). */
     const MSG = { cnpj: 'CNPJ inválido. Confira os 14 dígitos.', fant: 'Informe o nome fantasia.', razao: 'Informe a razão social.', loc: 'Informe cidade e UF, como em Sorocaba / SP.', tel: 'Informe o telefone com DDD.', seg: 'Escolha o segmento.', fat: 'Informe o faturamento mensal médio.', tipo: 'Escolha o tipo de veículo.', adm: 'Informe o administrador do FIDC.', gest: 'Informe o gestor do FIDC.', reg: 'Informe o link do regulamento ou o número do registro.' };
@@ -367,7 +376,7 @@
     tipoSel.addEventListener('change', revalida);
     function collect() {
       W.cnpj = cnpjIn.value; W.fantasia = fantIn.value; W.razao = razaoIn.value; W.faturamento = fatIn.value || 0; W.segmento = seg.value || ''; W.tel = telIn.value;
-      W.tipoVeiculo = tipoSel.value || ''; W.administrador = admIn.value; W.gestor = gestIn.value; W.regulamento = regIn.value;
+      W.tipoVeiculo = tipoSel.value || ''; W.administrador = exigeAdmGest() ? admIn.value : ''; W.gestor = exigeAdmGest() ? gestIn.value : ''; W.regulamento = regIn.value;
       const m = String(locIn.value || '').split('/'); W.cidade = trim(m[0]); W.uf = trim(m[1]).toUpperCase();
     }
     const busy = h('span.auth-busy');
@@ -399,7 +408,7 @@
     return wizardShell(step, ui.card({ title: isFin ? 'Dados do fundo ou da instituição' : 'Dados da empresa', subtitle: 'Buscamos na Receita para você não digitar tudo.' },
       h('div.auth-cnpj', cnpj, h('div.auth-cnpj-act', buscarBtn, busy)), rc,
       ui.grid(2, fant, razao), ui.grid(2, loc, tel),
-      isFin ? h('div.stack.tight', ui.callout({ tone: 'info', title: 'Dados do veículo de investimento', text: 'A Mesa confere o tipo de veículo, o administrador, o gestor e o regulamento antes de liberar a Vitrine.' }), ui.grid(2, tipoF, regF), ui.grid(2, admF, gestF)) : ui.grid(2, segF, fat),
+      isFin ? h('div.stack.tight', ui.callout({ tone: 'info', title: 'Dados do veículo de investimento', text: 'A Mesa confere o tipo de veículo e o registro antes de liberar a Vitrine. Para FIDC, também o administrador e o gestor.' }), ui.grid(2, tipoF, regF), admGrid) : ui.grid(2, segF, fat),
       W.perfil === 'cedente' && ui.callout({ tone: 'info', title: 'Referência de elegibilidade', text: 'O programa Premium usa como referência cerca de R$ 400 mil/mês de faturamento. Empresas menores entram em lista de espera com outros programas, sem bloqueio: você pode concluir o cadastro.' }),
       navBtns(step, () => { collect(); C.router.go(WIZ_BACK(step) + WIZ_Q()); }, next)));
   }
@@ -459,8 +468,9 @@
   const DOCS_FIN = ['Contrato ou estatuto social', 'Cartão CNPJ', 'Regulamento do fundo ou registro no órgão regulador', 'Política de risco e crédito', 'Documentos do administrador ou gestor', 'Comprovante de endereço'];
   function finishSignup() {
     if (cadastrosBloqueados()) { C.router.go('/cadastro'); ui.toast('Cadastros pausados', { type: 'warn', text: 'Novos cadastros estão desativados pela plataforma.' }); return { id: null }; }
-    let id = 'c-' + slug(W.fantasia); let n = 2;
-    while (db.get('orgs', id)) id = 'c-' + slug(W.fantasia) + '-' + (n++);
+    const pref = W.perfil === 'financiador' ? 'f-' : 'c-';
+    let id = pref + slug(W.fantasia); let n = 2;
+    while (db.get('orgs', id)) id = pref + slug(W.fantasia) + '-' + (n++);
     const conv = W.convite && db.get('convites', W.convite);
     const fin = W.perfil === 'financiador'; const tipoV = TIPOS_VEICULO.find((x) => x.value === W.tipoVeiculo);
     const org = db.put('orgs', Object.assign({ id, kind: W.perfil, nome: W.razao, fantasia: W.fantasia, cnpj: digits(W.cnpj), cidade: W.cidade, uf: W.uf, setor: fin ? (tipoV ? tipoV.label : 'Financiador') : W.segmento, porte: 'Pequeno', status: 'kyc', ativoDesde: null, faturamentoAnual: fin ? 0 : (W.faturamento || 0) * 12, prazoRecebimentoDias: 45, depositos90d: 0, indicadoPor: conv ? conv.origId : null, bloqueados: [], contaLiquidacao: { banco: 'A informar', agencia: '—', conta: '—', titular: W.razao, tipo: fin ? 'Conta de pagamento do financiador' : 'Conta de liquidação em nome do cedente' }, cadastroEm: C.clock.now() },
@@ -468,7 +478,7 @@
     let uid = 'u-' + slug(W.fantasia) + '-1'; let m = 2;
     while (db.get('users', uid)) uid = 'u-' + slug(W.fantasia) + '-' + (m++);
     db.put('users', { id: uid, nome: W.nome, email: W.email, cargo: W.cargo, orgId: id, perfil: 'admin', demo: false, twofa: true, ultimoAcesso: null, telefone: W.tel || '', cpf: digits(W.cpf) });
-    db.put('kyc', { id: 'kyc-' + id, orgId: id, status: 'em_analise', docs: (fin ? DOCS_FIN : DOCS_CED).map((t) => ({ tipo: t, arquivo: null, status: 'pendente', agente: null })), criadoEm: C.clock.now(), atualizadoEm: C.clock.now(), agenteResumo: fin ? `Cadastro de ${(TIPOS_VEICULO.find((x) => x.value === W.tipoVeiculo) || {}).label || 'financiador'} recebido pelo site. Aguardando documentos do fundo.` : 'Cadastro recebido pelo site. Aguardando documentos.', risco: 'medio' });
+    db.put('kyc', { id: 'kyc-' + id, orgId: id, status: 'em_analise', docs: (fin ? DOCS_FIN.filter((d) => W.tipoVeiculo === 'fidc' || !/administrador/.test(d)) : DOCS_CED).map((t) => ({ tipo: t, arquivo: null, status: 'pendente', agente: null })), criadoEm: C.clock.now(), atualizadoEm: C.clock.now(), agenteResumo: fin ? `Cadastro de ${(TIPOS_VEICULO.find((x) => x.value === W.tipoVeiculo) || {}).label || 'financiador'} recebido pelo site. Aguardando documentos do fundo.` : 'Cadastro recebido pelo site. Aguardando documentos.', risco: 'medio' });
     // aceite inicial do pacote contratual (D14): quem se cadastra aceita as versões em vigor dos módulos obrigatórios da sua empresa
     if (C.engine.pac) C.engine.pac.escopoDe(org).filter((mm) => mm.adesao !== 'opcional').forEach((mm) => C.engine.pac.aceitar({ orgId: id, userId: uid, moduloId: mm.id, snapshotTela: { tela: 'Cadastro público, etapa de aceites' } }));
     let avisoConvite = null;

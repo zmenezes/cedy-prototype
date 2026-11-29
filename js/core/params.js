@@ -347,20 +347,28 @@
   P.def('cessao.lembreteHorasAntes', { rotulo: 'Lembrete de assinatura: horas antes do prazo', grupo: 'Cessão', decisao: 'D15', tipo: 'int', unidade: 'horas', padrao: 4, min: 1, max: 24, niveis: ['plataforma', 'programa'], inferencia: true,
     descricao: 'Quem ainda não assinou a cessão recebe um aviso, uma vez, esta quantidade de horas antes do fim do prazo de assinatura.' });
   P.def('cessao.desistenciaPermitida', { rotulo: 'Financiador pode desistir antes do prazo de assinatura', grupo: 'Cessão', decisao: 'D15', tipo: 'bool', padrao: true, niveis: ['plataforma', 'programa'], congela: true, inferencia: true,
-    descricao: 'Desligado, o financiador vencedor não desiste da cessão: só a expiração ou a Mesa encerram. A desistência não tem tarifa: a tarifa de desistência da configuração é apenas indicativa e não é cobrada neste protótipo.' });
+    descricao: 'Desligado, o financiador vencedor não desiste da cessão: só a expiração ou a Mesa encerram. Desistir (ou deixar a cessão expirar sem assinar) entra na escada de tarifa: as primeiras ocorrências na janela são isentas e as seguintes pagam um percentual do líquido na fatura mensal.' });
 
   /* ----- Onda 3 (dinheiro): Pix exato, premiação, contestação, KYC e comprovante de entrega (decisões 6, 8 a 10 e 16 do grilling) ----- */
-  P.def('conciliacao.pagoDiretoAutomatico', { rotulo: 'Pix exato de título não antecipado baixa o título sozinho', grupo: 'Conciliação', decisao: 'G6', tipo: 'bool', padrao: true, niveis: ['plataforma'], inferencia: true,
+  P.def('conciliacao.pagoDiretoAutomatico', { rotulo: 'Pix exato de título não antecipado baixa o título sozinho', grupo: 'Conciliação', decisao: 'D16', tipo: 'bool', padrao: true, niveis: ['plataforma'], inferencia: true,
     descricao: 'Crédito do sacado com o valor exato de um único título disponível (não antecipado) do cedente da conta baixa o título como "pago pelo sacado, sem antecipação", sem repasse a financiador. Desligado, o crédito vai à Mesa Conciliadora. Ambiguidade ou valor diferente sempre vão à Mesa.' });
-  P.def('conciliacao.pagoDiretoToleranciaBrl', { rotulo: 'Pix exato: tolerância de valor', grupo: 'Conciliação', decisao: 'G6', tipo: 'brl', padrao: 0.01, min: 0, max: 5, niveis: ['plataforma'], inferencia: true,
+  P.def('conciliacao.pagoDiretoToleranciaBrl', { rotulo: 'Pix exato: tolerância de valor', grupo: 'Conciliação', decisao: 'D16', tipo: 'brl', padrao: 0.01, min: 0, max: 5, niveis: ['plataforma'], inferencia: true,
     descricao: 'Diferença máxima, em reais, entre o crédito e o valor do título (ou da soma do grupo de títulos do mesmo vencimento) para valer como valor exato na baixa direta.' });
-  P.def('premiacao.apuracaoAutomatica', { rotulo: 'Apuração mensal automática da premiação', grupo: 'Premiação', decisao: 'G8', tipo: 'bool', padrao: true, niveis: ['plataforma'], inferencia: true,
+  P.def('premiacao.apuracaoAutomatica', { rotulo: 'Apuração mensal automática da premiação', grupo: 'Premiação', decisao: 'D16', tipo: 'bool', padrao: true, niveis: ['plataforma'], inferencia: true,
     descricao: 'O relógio apura sozinho toda competência cujo mês já terminou e ainda não foi apurada (inclusive as puladas por um salto de relógio). Mês sem operação paga gera linha zerada por originador. Aprovação e pagamento seguem humanos, em dois passos.' });
-  P.def('premiacao.contestacaoSlaDiasUteis', { rotulo: 'Prazo da Mesa para responder contestação de premiação', grupo: 'Premiação', decisao: 'G9', tipo: 'int', unidade: 'dias úteis', padrao: 5, min: 1, max: 30, niveis: ['plataforma'], inferencia: true,
+  P.def('premiacao.contestacaoSlaDiasUteis', { rotulo: 'Prazo da Mesa para responder contestação de premiação', grupo: 'Premiação', decisao: 'D16', tipo: 'int', unidade: 'dias úteis', padrao: 5, min: 1, max: 30, niveis: ['plataforma'], inferencia: true,
     descricao: 'Contado da abertura da contestação pelo originador. Estourado o prazo, a Mesa recebe alerta em Atenção e o originador é avisado. Valor ilustrativo do protótipo.' });
-  P.def('premiacao.retencaoKyc', { rotulo: 'Reter o pagamento de premiação de originador sem KYC aprovado', grupo: 'Premiação', decisao: 'G10', tipo: 'bool', padrao: true, niveis: ['plataforma'], inferencia: true,
+  P.def('premiacao.retencaoKyc', { rotulo: 'Reter o pagamento de premiação de originador sem KYC aprovado', grupo: 'Premiação', decisao: 'D16', tipo: 'bool', padrao: true, niveis: ['plataforma'], inferencia: true,
     descricao: 'A premiação é apurada normalmente, mas o pagamento fica retido ("Retida até aprovação do cadastro") enquanto o cadastro (KYC) do originador não estiver aprovado.' });
-  P.def('lastro.comprovanteBloqueia', { rotulo: 'Comprovante de entrega exigido pelo programa bloqueia a publicação', grupo: 'Checagem e risco', decisao: 'G16', tipo: 'bool', padrao: true, niveis: ['plataforma', 'programa'], inferencia: true,
+  P.def('premiacao.retencaoKycDiasMax', { rotulo: 'Retenção por KYC: prazo para a Mesa decidir', grupo: 'Premiação', decisao: 'D18', tipo: 'int', unidade: 'dias', padrao: 90, min: 1, max: 365, niveis: ['plataforma'], inferencia: true,
+    descricao: 'Contado do fim da competência. Passado o prazo sem KYC aprovado, a Mesa recebe alerta e a premiação segue retida até uma pessoa decidir (liberar, manter com motivo ou cancelar). KYC reprovado cancela a premiação sozinho, com trilha. Valor ilustrativo do protótipo.' });
+  P.def('premiacao.relatorioDiaUtil', { rotulo: 'Relatório mensal: dia útil do mês seguinte', grupo: 'Premiação', decisao: 'D18', tipo: 'int', unidade: 'º dia útil', padrao: 5, min: 1, max: 15, niveis: ['plataforma'], inferencia: true,
+    descricao: 'Dia útil do mês seguinte à competência em que o relatório de premiação sai para o originador. Vale para as competências apuradas depois da mudança.' });
+  P.def('premiacao.contestacaoDias', { rotulo: 'Contestação da premiação: prazo do originador', grupo: 'Premiação', decisao: 'D18', tipo: 'int', unidade: 'dias', padrao: 10, min: 1, max: 60, niveis: ['plataforma'], inferencia: true,
+    descricao: 'Dias corridos, contados da data do relatório, em que o originador pode contestar a linha. Depois disso o valor fecha para pagamento.' });
+  P.def('premiacao.pagamentoDia', { rotulo: 'Pagamento da premiação: dia do mês seguinte', grupo: 'Premiação', decisao: 'D18', tipo: 'int', unidade: 'do mês', padrao: 20, min: 1, max: 28, niveis: ['plataforma'], inferencia: true,
+    descricao: 'Dia do mês seguinte à competência em que a premiação aprovada é paga (se não for dia útil, vai para o próximo).' });
+  P.def('lastro.comprovanteBloqueia', { rotulo: 'Comprovante de entrega exigido pelo programa bloqueia a publicação', grupo: 'Checagem e risco', decisao: 'D16', tipo: 'bool', padrao: true, niveis: ['plataforma', 'programa'], inferencia: true,
     descricao: 'Quando o programa exige comprovante de entrega ou aceite (lastro do programa), o título sem o documento é importado, mas fica em "pendência de documento" e não entra em operação até o cedente anexar. Desligado, a falta vira apenas aviso na validação.' });
 
   /* ----- Ondas 4 e 5: faixa do teto de aceite automático (CE-S10) e anonimato do financiador por programa (decisão 17 C, FI-16) ----- */
@@ -374,12 +382,21 @@
     descricao: 'No Balcão a oferta é bilateral e o cedente já escolheu o financiador: o padrão é identificado (decisão 17 do grilling). Ligado, o cedente vê "Financiador anônimo" também no Balcão. Congelado na operação no aceite. [INFERÊNCIA]' });
 
   /* ----- Onda 2 (números): selo "Bom pagador" calculado (decisão 15 A) e ciência do rateio com sobra grande (decisão 20 B) ----- */
-  P.def('sacado.bomPagadorDiasAtrasoMax', { rotulo: 'Bom pagador: atraso máximo de título vencido em aberto', grupo: 'Checagem e risco', decisao: 'G15', tipo: 'int', unidade: 'dias', padrao: 5, min: 0, max: 60, niveis: ['plataforma'], inferencia: true,
+  P.def('sacado.bomPagadorDiasAtrasoMax', { rotulo: 'Bom pagador: atraso máximo de título vencido em aberto', grupo: 'Checagem e risco', decisao: 'D16', tipo: 'int', unidade: 'dias', padrao: 5, min: 0, max: 60, niveis: ['plataforma'], inferencia: true,
     descricao: 'O selo "Bom pagador" do sacado só vale sem nenhum título vencido em aberto há mais de N dias (contados do vencimento). Calculado dos títulos, não do campo estático de pagamento médio. Valor ilustrativo do protótipo.' });
-  P.def('sacado.bomPagadorDesvioMedioMax', { rotulo: 'Bom pagador: desvio médio de pagamento máximo', grupo: 'Checagem e risco', decisao: 'G15', tipo: 'number', unidade: 'dias', padrao: 1, min: -30, max: 30, niveis: ['plataforma'], inferencia: true,
+  P.def('sacado.bomPagadorDesvioMedioMax', { rotulo: 'Bom pagador: desvio médio de pagamento máximo', grupo: 'Checagem e risco', decisao: 'D16', tipo: 'number', unidade: 'dias', padrao: 1, min: -30, max: 30, niveis: ['plataforma'], inferencia: true,
     descricao: 'Média, em dias, entre o vencimento e o pagamento dos títulos já pagos pelo sacado (positivo = depois do vencimento). Acima deste limite, o selo "Bom pagador" não vale. Valor ilustrativo do protótipo.' });
-  P.def('conciliacao.sobraCienciaPct', { rotulo: 'Rateio: sobra que exige ciência reforçada', grupo: 'Conciliação', decisao: 'G20', tipo: 'pct', padrao: 30, min: 1, max: 100, niveis: ['plataforma'], inferencia: true,
+  P.def('conciliacao.sobraCienciaPct', { rotulo: 'Rateio: sobra que exige ciência reforçada', grupo: 'Conciliação', decisao: 'D18', tipo: 'pct', padrao: 20, min: 1, max: 100, niveis: ['plataforma'], inferencia: true,
     descricao: 'Acima deste percentual do crédito virando Recurso Livre, a Mesa precisa marcar ciência na confirmação do rateio. Valor ilustrativo do protótipo.' });
+  P.def('sacado.bomPagadorAmostraMinima', { rotulo: 'Bom pagador: mínimo de títulos pagos', grupo: 'Checagem e risco', decisao: 'D18', tipo: 'int', unidade: 'títulos pagos', padrao: 3, min: 1, max: 50, niveis: ['plataforma'], inferencia: true,
+    descricao: 'O selo "Bom pagador" só vale com pelo menos N títulos pagos pelo sacado. Abaixo disso a tela mostra "histórico insuficiente". O rating não muda. Valor ilustrativo do protótipo.' });
+  /* G26: escada de tarifa de desistência (desistir ou deixar a cessão expirar sem assinar) */
+  P.def('cessao.desistenciaIsentas', { rotulo: 'Desistência: ocorrências sem tarifa na janela', grupo: 'Cessão', decisao: 'D18', tipo: 'int', unidade: 'ocorrências', padrao: 2, min: 0, max: 20, niveis: ['plataforma'], inferencia: true,
+    descricao: 'As primeiras N ocorrências do financiador (desistir ou não assinar a cessão) dentro da janela móvel não pagam tarifa. A partir da seguinte, cobra a tarifa abaixo, uma vez por ocorrência. Valor ilustrativo do protótipo.' });
+  P.def('cessao.desistenciaJanelaDias', { rotulo: 'Desistência: janela móvel da contagem', grupo: 'Cessão', decisao: 'D18', tipo: 'int', unidade: 'dias', padrao: 90, min: 1, max: 365, niveis: ['plataforma'], inferencia: true,
+    descricao: 'Ocorrências mais antigas que a janela deixam de contar. Valor ilustrativo do protótipo.' });
+  P.def('cessao.desistenciaTarifaPct', { rotulo: 'Desistência: tarifa a partir da ocorrência fora da isenção', grupo: 'Cessão', decisao: 'D18', tipo: 'pct', unidade: 'do líquido', padrao: 0.5, min: 0, max: 5, niveis: ['plataforma'], inferencia: true,
+    descricao: 'Percentual do valor líquido da operação, cobrado uma vez e lançado como item na fatura mensal do financiador. Substitui a tarifa indicativa "% a.m." da configuração. Valor ilustrativo do protótipo.' });
 
   /* ----- parâmetros econômicos já existentes em config (mudam por vigência futura e dois Superadmins) ----- */
   const leg = (id, rotulo, cfgKey, extra) => P.def(id, Object.assign({ rotulo, grupo: 'Mercado e tarifas', decisao: 'D14', cfgKey, economico: true, niveis: ['plataforma'] }, extra));
@@ -390,7 +407,6 @@
   leg('cfg.carenciaMeses', 'Carência da Taxa de Acesso', 'carenciaMeses', { tipo: 'int', unidade: 'meses', min: 0, max: 24 });
   leg('cfg.tsPiso', 'Piso de TS (valor)', 'tsPiso', { tipo: 'brl', min: 0 });
   leg('cfg.tsPisoPctAm', 'Piso de TS sobre o valor', 'tsPisoPctAm', { tipo: 'pct', unidade: 'a.m.', min: 0, max: 5 });
-  leg('cfg.tarifaDesistenciaPctAm', 'Tarifa de desistência', 'tarifaDesistenciaPctAm', { tipo: 'pct', unidade: 'a.m.', min: 0, max: 5 });
   leg('cfg.premiacaoIndicacao', 'Premiação de indicação', 'premiacaoIndicacao', { tipo: 'pct', unidade: 'da TS', cfgScale: 100, min: 0, max: 100 });
   leg('cfg.premiacaoGestao', 'Premiação de gestão', 'premiacaoGestao', { tipo: 'pct', unidade: 'da TS', cfgScale: 100, min: 0, max: 100 });
   leg('cfg.premiacaoJanelaMeses', 'Janela da premiação de indicação', 'premiacaoJanelaMeses', { tipo: 'int', unidade: 'meses', min: 1, max: 60 });

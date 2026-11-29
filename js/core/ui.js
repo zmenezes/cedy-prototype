@@ -63,7 +63,7 @@
     lance: { ativo: ['Líder', 'green'], superado: ['Superado', 'amber'], vencedor: ['Vencedor', 'green'], retirado: ['Retirado', 'neutral'], perdido: ['Perdido', 'neutral'], encerrado: ['Encerrado', 'neutral'] },
     extrato: { novo: ['Novo', 'blue'], conciliado: ['Conciliado', 'green'], pendente_mesa: ['Na Mesa', 'amber'], recurso_livre: ['Recurso Livre', 'teal'], debitado: ['Débito', 'neutral'] },
     fatura: { aberta: ['Em aberto', 'amber'], paga: ['Paga', 'green'], vencida: ['Vencida', 'red'], isenta: ['Isenta', 'neutral'] },
-    premio: { apurado: ['Apurado', 'blue'], em_contestacao: ['Em contestação', 'amber'], aprovado: ['Aprovado', 'green'], pago: ['Pago', 'green'], retido: ['Retido (abaixo do mínimo)', 'neutral'], sem_movimento: ['Sem movimento', 'neutral'] },
+    premio: { apurado: ['Apurado', 'blue'], em_contestacao: ['Em contestação', 'amber'], aprovado: ['Aprovado', 'green'], pago: ['Pago', 'green'], retido: ['Retido (abaixo do mínimo)', 'neutral'], cancelada: ['Cancelada', 'red'], sem_movimento: ['Sem movimento', 'neutral'] },
     kyc: { em_analise: ['Em análise', 'amber'], pendencia: ['Pendência', 'amber'], aprovado: ['Aprovado', 'green'], reprovado: ['Reprovado', 'red'] },
     proposta: { pendente: ['Aguardando você', 'violet'], aprovada: ['Aprovada', 'green'], rejeitada: ['Rejeitada', 'red'], auto: ['Executada', 'teal'], expirada: ['Expirada', 'neutral'], cancelada: ['Cancelada', 'neutral'] },
     convite: { convidado: ['Convidado', 'neutral'], cadastrado: ['Cadastrado', 'blue'], kyc: ['KYC', 'amber'], ativo: ['Ativo', 'green'], inativo: ['Inativo 90d', 'red'], recusado: ['Recusado', 'red'] },

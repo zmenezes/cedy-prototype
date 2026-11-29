@@ -466,7 +466,7 @@
           } })) : null;
         return h('div', { class: ['fin-rank', mine && 'is-me'] },
           h('div.grow', h('div.row', h('strong.num', fmt.taxa(l.taxaAm)), i === 0 ? ui.badge('Líder', 'green') : ui.badge('Superada', 'amber')),
-            h('div.small.muted', `${anonLabel(o, l.finId, map)} · líquido ${fmt.brl(l.liquido)} · CET ${fmt.taxa(l.cetAm)}`, l.auto ? h('span', ' · ', ui.ai('automático')) : '')),
+            h('div.small.muted', `${anonLabel(o, l.finId, map)} · líquido ${fmt.brl(l.liquido)} · CET ${fmt.taxa(l.cetAm)}`, l.auto ? h('span', ' · ', ui.ai('automático')) : '', l.simulado ? h('span', ' · ', ui.badge('Simulado', 'neutral', { title: 'Lance do mercado simulado da demonstração.' })) : '')),
           mine ? ui.countdown(l.firmeAte, { prefix: 'firme por', endLabel: 'firmeza encerrada' }) : null,
           retirar);
       });
@@ -488,7 +488,7 @@
           p.lidera ? ui.callout({ tone: 'success', title: `Você lidera a ${fmt.taxa(p.melhorTaxa)}`, text: 'Sem proposta: nada a cobrir. Se outro fundo cobrir, a proposta volta aqui.' }) : null,
           ui.kv([['Preço justo (risco e prazo)', h('strong', fmt.taxa(p.taxaJusta))], ['Para liderar agora', p.lidera ? 'Você já lidera' : h('strong', fmt.taxa(p.taxaParaLiderar))], ['Pior rating dos sacados', p.pior]]),
           !p.lidera && p.semProposta ? ui.callout({ tone: 'warn', text: p.semProposta }) : null,
-          p.propostaExecutavel && p.abaixoDoJusto ? h('div.small.muted', `Para liderar, a taxa fica abaixo do preço justo (${fmt.taxa(p.taxaJusta)}): o retorno é menor que o que o agente considera adequado.`) : null,
+          !p.lidera && p.abaixoDoJusto ? h('div.small.muted', 'O agente só propõe taxa igual ou acima do preço justo. Para liderar abaixo dele, digite a taxa no campo do lance: a decisão é sua.') : null,
           ui.btn('Usar taxa para liderar', { variant: 'ai', size: 'sm', icon: 'sparkles', block: true, disabled: !p.propostaExecutavel, title: p.propostaExecutavel ? '' : (p.semProposta || ''), onclick: onUsar }),
           h('div.fin-checks',
             (p.politica.aprovados || []).slice(0, 4).map((a) => h('div.fin-check.ok', icon('circle-check', 14), h('span.small', a))),
@@ -681,7 +681,7 @@
             return h('div', h('a.mono.strong', { href }, l.opId), h('div.small.muted', o ? prodName(o.produto) : ''));
           } },
           { key: 'ced', label: 'Cedente', mobile: 'hide', render: (l) => { const o = db.get('operacoes', l.opId) || {}; return h('span.small', l.status === 'vencedor' ? finName(o.cedenteId) : cedenteAnon(o)); } },
-          { key: 'taxa', label: 'Sua taxa', align: 'right', render: (l) => h('span.num.strong', fmt.taxa(l.taxaAm)) },
+          { key: 'taxa', label: 'Sua taxa', align: 'right', render: (l) => h('div.row.nowrap', h('span.num.strong', fmt.taxa(l.taxaAm)), l.simulado ? ui.badge('Simulado', 'neutral', { title: 'Lance do mercado simulado da demonstração: não foi dado por você.' }) : null) },
           { key: 'melhor', label: 'Melhor atual', align: 'right', mobile: 'hide', render: (l) => {
             const m = E.melhorLance(l.opId);
             if (!m) return h('span.muted', '—');

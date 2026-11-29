@@ -260,14 +260,14 @@
           h('div.row', !euAssinei ? (canOp() ? ui.btn('Assinar cessão', { variant: 'primary', icon: 'pen-line', onclick: async () => { await F.assinar(op.contratoId, 'financiador'); } }) : ui.btn('Assinar cessão', { variant: 'primary', icon: 'pen-line', disabled: true, title: C.cannotMsg('assinar') })) : null,
             ct ? ui.btn('Ler contrato', { icon: 'file-text', onclick: () => F.verContrato(ct) }) : null,
             podeDesistir ? ui.btn('Desistir da cessão', Object.assign({ variant: 'danger', icon: 'ban', onclick: () => C.cessaoUI.desistir(op.id) }, !canOp() ? { disabled: true, title: C.cannotMsg('operar') } : depoisDoPrazo ? { disabled: true, title: 'O prazo de assinatura terminou' } : {})) : null),
-          podeDesistir ? h('div.small.muted', `Desistir antes do prazo é sem tarifa; a ocorrência fica na sua reputação. A tarifa de desistência (${fmt.taxa(E.par.get('cfg.tarifaDesistenciaPctAm'))} pro rata, [INFERÊNCIA]) é só indicativa e não é cobrada.`) : null,
+          podeDesistir ? (() => { const esc = E.escadaDesistencia(op.financiadorId); return h('div.small.muted', esc.cobraProxima ? `Desistir agora paga tarifa de ${fmt.pct(esc.pct, 2)} do líquido (${fmt.brl(C.round2(op.liquido * esc.pct / 100))}), lançada na sua fatura do mês: você já tem ${esc.ocorrencias} ${esc.ocorrencias === 1 ? 'ocorrência' : 'ocorrências'} em ${esc.janelaDias} dias e ${esc.isentas} são isentas. Deixar a cessão expirar sem assinar conta do mesmo jeito.` : `Desistir antes do prazo não tem tarifa agora: ${esc.isentas} ocorrências em ${esc.janelaDias} dias são isentas (você tem ${esc.ocorrencias}). A partir da ${esc.isentas + 1}ª, cobra ${fmt.pct(esc.pct, 2)} do líquido na fatura. Deixar a cessão expirar sem assinar conta do mesmo jeito.`); })() : null,
           !canOp() ? noPerm('assinar') : null));
     }
     if (['cancelada', 'expirada'].includes(op.status) && op.motivoEncerramento) {
       const rep = E.reputacaoCessao(op.financiadorId);
       return ui.card({ title: op.status === 'expirada' ? 'Cessão expirada' : 'Cessão encerrada' },
         h('div.stack',
-          ui.callout({ tone: op.status === 'expirada' ? 'warn' : 'error', title: E.MOTIVOS_CESSAO[op.motivoEncerramento], text: `${op.motivo || ''}${op.motivo ? '. ' : ''}Os títulos voltaram ao cedente, sem tarifa. Encerrada em ${fmt.datetime(op.encerradaEm)}.` }),
+          ui.callout({ tone: op.status === 'expirada' ? 'warn' : 'error', title: E.MOTIVOS_CESSAO[op.motivoEncerramento], text: `${op.motivo || ''}${op.motivo ? '. ' : ''}Os títulos voltaram ao cedente${op.tarifaDesistencia ? `. Tarifa de ${fmt.brl(op.tarifaDesistencia.valor)} (${fmt.pct(op.tarifaDesistencia.pct, 2)} do líquido), ocorrência ${op.tarifaDesistencia.n} em ${op.tarifaDesistencia.janelaDias} dias, lançada na fatura do mês` : ', sem tarifa'}. Encerrada em ${fmt.datetime(op.encerradaEm)}.` }),
           h('div.small.muted', `Ocorrências de cessão registradas na sua reputação: ${rep.total}.`)));
     }
     if (op.status === 'aguardando_pagamento') {
@@ -275,7 +275,7 @@
       return ui.card({ title: 'Pagamento ao cedente' },
         h('div.stack',
           ui.callout(late
-            ? { tone: 'error', title: 'Pagamento em atraso', text: `O limite era ${fmt.datetime(op.pagamentoLimite)}. O cedente já foi avisado. Regularize agora. A tarifa de desistência de ${fmt.taxa(E.par.get('cfg.tarifaDesistenciaPctAm'))} pro rata (regra [INFERÊNCIA]) é indicativa e não é cobrada neste protótipo; o atraso fica registrado na trilha.` }
+            ? { tone: 'error', title: 'Pagamento em atraso', text: `O limite era ${fmt.datetime(op.pagamentoLimite)}. O cedente já foi avisado. Regularize agora; o atraso fica registrado na trilha.` }
             : { tone: 'info', title: 'Pagamento direto, sem custódia', text: `A Cedy não faz custódia dos recursos: o valor vai direto para a conta de liquidação do cedente. Limite: ${fmt.datetime(op.pagamentoLimite)}.` }),
           ui.kv([['Valor a pagar', h('strong', fmt.brl(op.liquido))], ['Limite', fmt.datetime(op.pagamentoLimite)], ['Situação', late ? h('strong.money-red', 'Em atraso') : ui.countdown(op.pagamentoLimite, { prefix: 'faltam' })]]),
           canOp() ? ui.btn(late ? 'Pagar agora (em atraso)' : 'Pagar via banco parceiro', { variant: 'primary', icon: 'send', onclick: async () => { await F.pagar(op.id); } }) : noPerm('pagar')));
@@ -937,11 +937,11 @@
       p.propostaExecutavel ? h('p', h('strong', `Dar lance de ${fmt.taxa(p.taxaProposta)} em ${op.id}`), h('span.small.muted', p.melhorTaxa !== null ? ` (um passo abaixo do melhor, ${fmt.taxa(p.melhorTaxa)}: é a taxa que lidera)` : ' (abre o leilão)'))
         : ui.callout({ tone: 'warn', title: 'Sem proposta executável', text: p.semProposta || 'Nenhuma taxa executável agora.' }),
       taxas,
-      p.propostaExecutavel && p.abaixoDoJusto ? h('p.small.muted', `Para liderar, a taxa fica abaixo do preço justo (${fmt.taxa(p.taxaJusta)}): o retorno é menor que o que o agente considera adequado.`) : null,
+      !p.lidera && p.abaixoDoJusto ? h('p.small.muted', `Para liderar seria preciso ${fmt.taxa(p.taxaParaLiderar)}, abaixo do preço justo (${fmt.taxa(p.taxaJusta)}). O agente não propõe abaixo do justo: use Ajustar e digite a taxa, se quiser liderar assim.`) : null,
       h('ul.fn2-evid', p.racional.map((e) => h('li', e))),
       h('p.small.muted', `Confiança ${fmt.pct((p.confianca || 0) * 100, 0)} · pior rating ${p.pior} · ${p.politica.ok ? 'dentro da política' : 'fora da política: ' + (p.politica.motivos[0] || '')}`),
       sombra ? h('p.small.muted', 'Modo Sombra: sugestão registrada, sem execução.')
-      : h('div.row', ui.btn('Aprovar e dar lance', { variant: 'ai', size: 'sm', icon: 'gavel', disabled: !p.propostaExecutavel, title: p.propostaExecutavel ? '' : (p.semProposta || ''), onclick: C.guard('lance', acaoDar) }), ui.btn('Ajustar', { size: 'sm', icon: 'pencil', disabled: !p.propostaExecutavel, title: p.propostaExecutavel ? '' : (p.semProposta || ''), onclick: acaoAjustar }), ui.btn('Rejeitar', { variant: 'ghost', size: 'sm', onclick: acaoRejeitar }))));
+      : h('div.row', ui.btn('Aprovar e dar lance', { variant: 'ai', size: 'sm', icon: 'gavel', disabled: !p.propostaExecutavel, title: p.propostaExecutavel ? '' : (p.semProposta || ''), onclick: C.guard('lance', acaoDar) }), ui.btn('Ajustar', { size: 'sm', icon: 'pencil', disabled: !p.ajustavel, title: p.ajustavel ? '' : (p.semProposta || ''), onclick: acaoAjustar }), ui.btn('Rejeitar', { variant: 'ghost', size: 'sm', onclick: acaoRejeitar }))));
   }
 
   /* ===================== 6. FATURAMENTO ===================== */
@@ -980,6 +980,7 @@
         { key: 'ts', label: 'TS', align: 'right', width: '118px', render: (f) => h('span.num', fmt.brl(f.tsTotal)) },
         { key: 'acesso', label: 'Taxa de Acesso', align: 'right', width: '118px', render: (f) => h('span.num', f.taxaAcesso ? fmt.brl(f.taxaAcesso) : 'Isenta') },
         { key: 'motivo', label: 'Motivo', mobile: 'hide', render: (f) => h('span.small', motivoAcesso(f)) },
+        { key: 'tarifa', label: 'Desistência', align: 'right', width: '108px', mobile: 'hide', render: (f) => ((f.tarifaTotal || 0) > 0 ? h('span.num', fmt.brl(f.tarifaTotal)) : h('small.muted', '—')) },
         { key: 'total', label: 'Total', align: 'right', width: '124px', render: (f) => h('strong.num', fmt.brl(f.total)) },
         { key: 'venc', label: 'Vencimento', width: '104px', mobile: 'hide', render: (f) => h('span.num', fmt.date(f.vencimento)) },
         { key: 'st', label: 'Status', render: (f) => ui.status('fatura', f.status) },
@@ -1005,7 +1006,7 @@
   function faturaDrawer(f) {
     const itens = (f.itens || []).map((it) => ({ op: db.get('operacoes', it.opId), face: it.face, tsPct: it.tsPct, noPiso: it.noPiso, ts: it.ts }));
     const body = h('div.stack',
-      ui.kv([['Competência', fmt.monthLong(f.competencia)], ['Vencimento', fmt.date(f.vencimento) + ' (+10 dias, boleto)'], ['Status', ui.status('fatura', f.status)], ['TS total', fmt.brl(f.tsTotal)], ['Taxa de Acesso', f.taxaAcesso ? fmt.brl(f.taxaAcesso) + ' (' + motivoAcesso(f) + ')' : motivoAcesso(f)], ['Total', h('strong', fmt.brl(f.total))]]),
+      ui.kv([['Competência', fmt.monthLong(f.competencia)], ['Vencimento', fmt.date(f.vencimento) + ' (+10 dias, boleto)'], ['Status', ui.status('fatura', f.status)], ['TS total', fmt.brl(f.tsTotal)], ['Taxa de Acesso', f.taxaAcesso ? fmt.brl(f.taxaAcesso) + ' (' + motivoAcesso(f) + ')' : motivoAcesso(f)], (f.tarifas || []).length ? ['Tarifa de desistência', fmt.brl(f.tarifaTotal) + ` (${fmt.plural(f.tarifas.length, 'cessão', 'cessões')}: ${f.tarifas.map((x) => x.opId).join(', ')})`] : null, ['Total', h('strong', fmt.brl(f.total))]]),
       ui.table({
         rows: itens, dense: true,
         columns: [

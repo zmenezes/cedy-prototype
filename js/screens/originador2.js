@@ -110,7 +110,7 @@
     const m = ui.modal({
       title: 'Convidar subparceiro', subtitle: 'Segundo nível: um nível só, sem sub do sub. O convite cria o cadastro como convidado.', icon: 'user-plus', size: 'md',
       body: h('div.stack.tight', h('div.grid.g2', nomeF, tipoR), h('div.grid.g2', docF, emailF), h('div.grid.g2', telF, regF), splitF, contaF, aceiteC,
-        ui.callout({ tone: 'info', title: 'Regras do convite', text: `Primeiro cadastro vence. A Cedy paga só a Lumen no dia 20 (mínimo ${E.met.regrasPremiacao().minimoTxt} no total da Lumen); o repasse ao subparceiro é responsabilidade da Lumen, com demonstrativo nesta tela. [INFERÊNCIA]` })),
+        ui.callout({ tone: 'info', title: 'Regras do convite', text: `Primeiro cadastro vence. A Cedy paga só a Lumen no ${E.met.regrasPremiacao().pagamentoTxt} (mínimo ${E.met.regrasPremiacao().minimoTxt} no total da Lumen); o repasse ao subparceiro é responsabilidade da Lumen, com demonstrativo nesta tela. [INFERÊNCIA]` })),
       footer: (api) => [ui.btn('Cancelar', { variant: 'ghost', onclick: () => api.close(false) }),
         ui.btn('Enviar convite', {
           variant: 'primary', icon: 'send', onclick: () => {
@@ -269,7 +269,7 @@
       ui.card({ title: 'Regras da rede', subtitle: 'O que vale para todo subparceiro.' }, h('div.list',
         h('div.list-item', h('span.tl-dot', icon('network', 14)), h('div.grow', h('strong', 'Um nível só'), h('div.small.muted', 'Subparceiro não tem subparceiro. O vínculo é direto com a Lumen.'))),
         h('div.list-item', h('span.tl-dot', icon('hash', 14)), h('div.grow', h('strong', 'Split de 10% a 70%'), h('div.small.muted', 'Congelado por competência na apuração. Mudança só vale para as próximas competências.'))),
-        h('div.list-item', h('span.tl-dot', icon('hand-coins', 14)), h('div.grow', h('strong', 'Repasse é da Lumen [INFERÊNCIA]'), h('div.small.muted', `A Cedy paga só a Lumen no dia 20, mínimo ${E.met.regrasPremiacao().minimoTxt} no total. O app gera o demonstrativo e controla o repassado.`))),
+        h('div.list-item', h('span.tl-dot', icon('hand-coins', 14)), h('div.grow', h('strong', 'Repasse é da Lumen [INFERÊNCIA]'), h('div.small.muted', `A Cedy paga só a Lumen no ${E.met.regrasPremiacao().pagamentoTxt}, mínimo ${E.met.regrasPremiacao().minimoTxt} no total. O app gera o demonstrativo e controla o repassado.`))),
         h('div.list-item', h('span.tl-dot', icon('flag', 14)), h('div.grow', h('strong', 'Primeiro cadastro vence'), h('div.small.muted', 'Indicado já registrado mantém o dono original.'))),
         h('div.list-item', h('span.tl-dot', icon('eye', 14)), h('div.grow', h('strong', 'O que o subparceiro vê'), h('div.small.muted', 'Só os próprios indicados, sem TS, sem financeiro e sem dados de outros subparceiros.'))))));
   }
@@ -435,7 +435,7 @@
     }
     return h('div.stack',
       h('div.grid.g4.keep2', ui.kpi({ label: 'Comissão acumulada', value: Math.round(totSub), fmt: 'brl', icon: 'hand-coins', tone: 'amber', hint: 'Sem a competência em contestação' }), ui.kpi({ label: 'Em contestação', display: fmt.brl(C.round2(totContest)), icon: 'flag', tone: totContest ? 'blue' : 'green', hint: totContest ? 'À parte: só vira devida depois da decisão e do pagamento da Cedy' : 'Nada em contestação' }), ui.kpi({ label: 'Competências', value: rows.length, icon: 'file-text' }), ui.kpi({ label: 'Repasses devidos', value: pend.length, icon: 'flag', tone: pend.length ? 'amber' : 'green', hint: pend.length ? 'A Cedy já pagou a premiação' : 'Nada devido agora' })),
-      rows.some((p) => repasseStatus(p) === 'aguardando') ? ui.callout({ tone: 'info', title: 'Devido só depois que a Cedy pagar', text: 'O repasse ao subparceiro só fica devido quando a Cedy paga a premiação da competência (no dia 20, depois da aprovação). Antes disso a linha mostra "Aguardando pagamento da Cedy".' }) : null,
+      rows.some((p) => repasseStatus(p) === 'aguardando') ? ui.callout({ tone: 'info', title: 'Devido só depois que a Cedy pagar', text: `O repasse ao subparceiro só fica devido quando a Cedy paga a premiação da competência (no ${E.met.regrasPremiacao().pagamentoTxt}, depois da aprovação). Antes disso a linha mostra "Aguardando pagamento da Cedy".` }) : null,
       ui.card({ title: 'Extrato por competência', subtitle: 'Split congelado na apuração. Mudança de split nunca retroage.' },
         rows.length ? ui.table({
           rows, rowKey: (p) => p.id,

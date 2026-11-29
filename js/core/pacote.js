@@ -16,7 +16,7 @@
      contratar / descontratar           módulos opcionais (apoio à cobrança)
      publicarVersao({...})              nova versão com vigência futura (aprovação dupla)
      versoesResumo(orgIds)              texto "Termos de uso v1.0 · ..." para snapshots
-     texto(versao)                      cláusulas com {{p:parametro}} resolvidos
+     texto(versao) / resumo(versao)     cláusulas e resumo com {{p:parametro}} e {{r:chave}} (prazos da premiação) resolvidos
    ========================================================================= */
 (function () {
   const C = window.Cedy;
@@ -55,8 +55,8 @@
       resumo: ['Autoriza a consulta ao Sistema de Informações de Crédito do Banco Central por parceiro autorizado.', 'Usada para análise de limite e rating, com o mínimo de dados.'],
       clausulas: [['Autorização', 'O cedente autoriza a consulta ao SCR por parceiro autorizado, para análise de limite e crédito, pelo prazo do contrato.']] },
     { id: 'contrato-originador', titulo: 'Contrato do originador', escopo: ['originador'], obrigatorio: true, bloqueia: true, adesao: 'obrigatoria',
-      resumo: ['Premiação de indicação e de gestão sobre a TS das empresas indicadas.', 'Relatório no 5º dia útil, contestação em 10 dias, pagamento no dia 20 do mês seguinte.', 'Um nível de subparceiros, com split congelado por competência.'],
-      clausulas: [['Premiação', 'Indicação de {{p:cfg.premiacaoIndicacao}} da TS por {{p:cfg.premiacaoJanelaMeses}} meses desde a primeira operação paga, mais gestão de {{p:cfg.premiacaoGestao}} enquanto o indicado estiver ativo.'], ['Prazos', 'Relatório no 5º dia útil, contestação em até 10 dias e pagamento no dia 20 do mês seguinte, com mínimo de {{p:cfg.premiacaoMinima}}.']] },
+      resumo: ['Premiação de indicação e de gestão sobre a TS das empresas indicadas.', 'Relatório no {{r:relatorioTxt}}, contestação em {{r:contestacaoTxt}}, pagamento no {{r:pagamentoTxt}} do mês seguinte.', 'Um nível de subparceiros, com split congelado por competência.'],
+      clausulas: [['Premiação', 'Indicação de {{p:cfg.premiacaoIndicacao}} da TS por {{p:cfg.premiacaoJanelaMeses}} meses desde a primeira operação paga, mais gestão de {{p:cfg.premiacaoGestao}} enquanto o indicado estiver ativo.'], ['Prazos', 'Relatório no {{r:relatorioTxt}}, contestação em até {{r:contestacaoTxt}} e pagamento no {{r:pagamentoTxt}} do mês seguinte, com mínimo de {{p:cfg.premiacaoMinima}}.']] },
   ];
 
   const mod = (id) => db.get('modulosContrato', id);
@@ -130,11 +130,15 @@
     (orgIds || []).forEach((id) => { const org = db.get('orgs', id); K.escopoDe(org).filter((m) => m.adesao !== 'opcional').forEach((m) => { if (vistos.has(m.id)) return; vistos.add(m.id); const v = K.versaoVigente(m.id); if (v) out.push(`${m.titulo} v${v.versao}`); }); });
     return out;
   };
-  /** Cláusulas com {{p:parametro}} resolvidos pelo valor vigente. */
+  /** Resolve {{p:parametro}} (valor vigente formatado) e {{r:chave}} (texto de prazo de E.met.regrasPremiacao). */
+  const sub = (s, ctx) => String(s)
+    .replace(/\{\{p:([\w.]+)\}\}/g, (_, id) => { const d = E.par.defs[id]; if (!d) return '[?]'; const v = E.par.get(id, ctx); return E.par.fmtValor(d, v); })
+    .replace(/\{\{r:(\w+)\}\}/g, (_, k) => { const v = E.met.regrasPremiacao()[k]; return v === undefined ? '[?]' : v; });
   K.texto = function (versao, ctx) {
-    const sub = (s) => String(s).replace(/\{\{p:([\w.]+)\}\}/g, (_, id) => { const d = E.par.defs[id]; if (!d) return '[?]'; const v = E.par.get(id, ctx); return E.par.fmtValor(d, v); });
-    return (versao.clausulas || []).map((cl) => ({ titulo: cl[0], texto: sub(cl[1]) }));
+    return (versao.clausulas || []).map((cl) => ({ titulo: cl[0], texto: sub(cl[1], ctx) }));
   };
+  /** Itens do resumo da versão, com os mesmos placeholders resolvidos. */
+  K.resumo = function (versao, ctx) { return (versao.resumo || []).map((r) => sub(r, ctx)); };
 
   /** Nova versão de módulo com vigência futura: aprovação em dois passos (R3, dois Superadmins). */
   K.publicarVersao = function ({ moduloId, versao, resumo, clausulas, vigenteDesde, motivo, userId }) {
